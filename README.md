@@ -22,7 +22,7 @@ round trip. The plugin reads the game's IoStore containers (`SwGame\Content\Paks
 
 ## Requirements
 
-- 3ds Max 2026 (version 0.1.0 is built and tested for 2026 only)
+- 3ds Max 2016 – 2027 (one plugin build per version; fully tested in 3ds Max 2026)
 - Star Wars Jedi: Survivor installed (EA app / Steam / Epic). The game folder is found automatically.
 
 ## Usage
@@ -38,7 +38,7 @@ Files: settings, log and texture cache in `%LOCALAPPDATA%\JSImport`.
 
 ## Building
 
-`BUILD.bat 2026` (Visual Studio 2022/2026 with CMake, 3ds Max 2026 SDK). `jsdump.exe` (no SDK needed):
+`BUILD.bat` builds every version whose SDK is installed, `BUILD.bat 2026` only one (Visual Studio 2022/2026 with CMake). `jsdump.exe` (no SDK needed):
 `cmake -B build_tool -A x64` – a command line reader for checking the formats.
 
 ## Third-party code
