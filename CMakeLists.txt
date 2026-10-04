@@ -36,6 +36,7 @@ set(JS_LESER
     src/js_figur.h src/js_figur.cpp
     src/js_katalog.h src/js_katalog.cpp
     src/js_tex.h src/js_tex.cpp
+    src/js_bp.h src/js_bp.cpp
     vendor/miniz/miniz.c vendor/miniz/miniz_tinfl.c vendor/miniz/miniz_tdef.c vendor/miniz/miniz_zip.c)
 
 add_library(jsleser STATIC ${JS_LESER})

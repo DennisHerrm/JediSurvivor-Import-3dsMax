@@ -275,6 +275,19 @@ bool Game::ResolveImport(const Package& pk, int importIdx, std::string& pkgName,
         size_t sl = n.find_last_of('/');
         std::string leaf = n.substr(sl + 1);
         if (ObjectPathHash(n + "." + leaf) == h) { pkgName = n; objName = leaf; className.clear(); return true; }
+        // Blueprint: Klasse "X_C" und ihr CDO "Default__X_C"
+        if (ObjectPathHash(n + "." + leaf + "_C") == h) { pkgName = n; objName = leaf + "_C"; className = "BlueprintGeneratedClass"; return true; }
+        if (ObjectPathHash(n + ".Default__" + leaf + "_C") == h) { pkgName = n; objName = "Default__" + leaf + "_C"; className.clear(); return true; }
+    }
+    // Paketnamen mit Zahlanhang ("..._Inst_2"): die Namensliste fuehrt nur den Stamm, die Zahl
+    // steckt im FName. Also Stamm + "_0".."_20" probieren.
+    for (auto& n : pk.names) {
+        if (n.size() < 2 || n[0] != '/' || n.rfind("/Script/", 0) == 0) continue;
+        for (int k = 0; k <= 20; k++) {
+            const std::string pn = n + "_" + std::to_string(k);
+            const std::string leaf = pn.substr(pn.find_last_of('/') + 1);
+            if (ObjectPathHash(pn + "." + leaf) == h) { pkgName = pn; objName = leaf; className.clear(); return true; }
+        }
     }
     if (!laden) return false;
     // Kandidaten: alle Pakete, deren Name in der Namensliste steht

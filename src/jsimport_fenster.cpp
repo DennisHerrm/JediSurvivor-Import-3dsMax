@@ -25,8 +25,14 @@ namespace jsi {
 
 namespace {
 
-constexpr int kKategorien = js::K_Anzahl;
-const wchar_t* const kReiter[kKategorien] = { L"Cal", L"Characters", L"Weapons + items", L"World", L"All" };
+// Reiter 0 = fertige Figuren (Blueprints), 1..5 = einzelne Meshes nach Art
+constexpr int kKategorien = 6;
+const wchar_t* const kReiter[kKategorien] = { L"Characters", L"Cal parts", L"Character parts", L"Weapons + items", L"World", L"All parts" };
+constexpr int kFiguren = 0;
+// Reiter 1..4 -> js::Kategorie der Meshes, 5 = alle
+int MeshKategorie(int reiter) { return reiter - 1; }
+bool IstFigurReiter(int reiter) { return reiter == kFiguren; }
+bool FigurSichtbar(const js::FigurEintrag& fe) { return fe.kategorie == js::K_Cal || fe.kategorie == js::K_Figuren; }
 
 enum : unsigned { kL = 1, kO = 2, kR = 4, kU = 8 };
 struct Anker {
@@ -112,7 +118,7 @@ int EintragsHoehe(HWND h) {
 void MerkeAnker(Fenster& f) {
     struct { int id; unsigned fl; } const liste[] = {
         { IDC_ORDNER_LABEL, kL | kO }, { IDC_ORDNER, kL | kO | kR }, { IDC_DURCHSUCHEN, kO | kR }, { IDC_STATUS, kL | kO | kR },
-        { IDC_TAB0, kL | kO }, { IDC_TAB0 + 1, kL | kO }, { IDC_TAB0 + 2, kL | kO }, { IDC_TAB0 + 3, kL | kO }, { IDC_TAB0 + 4, kL | kO },
+        { IDC_TAB0, kL | kO }, { IDC_TAB0 + 1, kL | kO }, { IDC_TAB0 + 2, kL | kO }, { IDC_TAB0 + 3, kL | kO }, { IDC_TAB0 + 4, kL | kO }, { IDC_TAB0 + 5, kL | kO },
         { IDC_TEXTUREN, kO | kR }, { IDC_SUCHE_LABEL, kL | kO }, { IDC_SUCHE, kL | kO | kR }, { IDC_ANZAHL, kO | kR },
         { IDC_LISTE, kL | kO | kR | kU }, { IDC_DETAIL, kL | kR | kU }, { IDC_FUSS, kL | kR | kU },
         { IDC_ANIMFENSTER, kR | kU }, { IDOK, kR | kU }, { IDCANCEL, kR | kU },
@@ -165,16 +171,27 @@ void ZeichneEintrag(const Fenster& f, const DRAWITEMSTRUCT& d) {
     FillRect(dc, &r, hg);
     DeleteObject(hg);
     if (f.katalog == nullptr || d.itemID == static_cast<UINT>(-1) || d.itemID >= f.sichtbar.size()) return;
-    const js::MeshEintrag& m = f.katalog->meshes[f.sichtbar[d.itemID]];
     const int rand = std::max(4, f.zeilenHoehe / 3);
     const RECT z1 = { r.left + rand, r.top + rand / 2, r.right - rand, r.top + rand / 2 + f.zeilenHoehe };
     const RECT z2 = { z1.left, z1.bottom, z1.right, z1.bottom + f.zeilenHoehe };
     SetBkMode(dc, TRANSPARENT);
     HGDIOBJ altF = SelectObject(dc, f.fontNormal);
 
-    // Rechts in Zeile 1: das Skelett, gedaempft
-    std::wstring meta = Breit(Blatt(m.skeleton));
-    if (meta.empty()) meta = L"no skeleton";
+    // Figur: Name, rechts die Teilezahl, darunter Ordner und Teile. Mesh: Name, Skelett, Ordner.
+    std::wstring meta, name, unter;
+    if (IstFigurReiter(f.kategorie)) {
+        const js::FigurEintrag& fe = f.katalog->figuren[f.sichtbar[d.itemID]];
+        name = Breit(fe.name);
+        meta = std::to_wstring(fe.teile.size()) + (fe.teile.size() == 1 ? L" part" : L" parts");
+        unter = Breit(fe.gruppe) + L"   ·   ";
+        for (size_t i = 0; i < fe.teile.size(); ++i) unter += (i ? L", " : L"") + Breit(Blatt(fe.teile[i].mesh));
+    } else {
+        const js::MeshEintrag& m = f.katalog->meshes[f.sichtbar[d.itemID]];
+        name = Breit(m.name);
+        meta = Breit(Blatt(m.skeleton));
+        if (meta.empty()) meta = L"no skeleton";
+        unter = Breit(m.gruppe);
+    }
     RECT mess = z1;
     DrawTextW(dc, meta.c_str(), -1, &mess, DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
     const int mbreite = std::min(static_cast<int>(mess.right - mess.left), static_cast<int>(z1.right - z1.left) / 2);
@@ -186,14 +203,12 @@ void ZeichneEintrag(const Fenster& f, const DRAWITEMSTRUCT& d) {
     nz.right = mz.left - 2 * rand;
     SelectObject(dc, f.fontFett != nullptr ? f.fontFett : f.fontNormal);
     SetTextColor(dc, sel ? f.pal.auswahlText : f.pal.feldText);
-    const std::wstring name = Breit(m.name);
     DrawTextW(dc, name.c_str(), -1, &nz, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
 
     SelectObject(dc, f.fontNormal);
-    const std::wstring unter = Breit(m.gruppe);
     RECT uz = z2;
     SetTextColor(dc, sel ? f.pal.auswahlDim : f.pal.feldDim);
-    DrawTextW(dc, unter.c_str(), -1, &uz, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_PATH_ELLIPSIS | DT_NOPREFIX);
+    DrawTextW(dc, unter.c_str(), -1, &uz, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(dc, altF);
     if (!sel) jsui::Trennlinie(f.pal, dc, r, rand);
     if ((d.itemState & ODS_FOCUS) != 0 && (d.itemState & ODS_NOFOCUSRECT) == 0) {
@@ -231,11 +246,19 @@ void Bedienbarkeit(Fenster& f) {
 void ZeigeDetail(Fenster& f) {
     const std::vector<size_t> g = Gewaehlt(f);
     std::wstring t;
-    if (g.size() == 1) t = Breit(f.katalog->meshes[g[0]].file);
+    if (IstFigurReiter(f.kategorie)) {
+        if (g.size() == 1) {
+            const js::FigurEintrag& fe = f.katalog->figuren[g[0]];
+            t = Breit(fe.file) + L"  ->  ";
+            for (size_t i = 0; i < fe.teile.size(); ++i) t += (i ? L" + " : L"") + Breit(Blatt(fe.teile[i].mesh));
+        } else if (g.size() > 1) t = std::to_wstring(g.size()) + L" characters - imported side by side.";
+        else if (!f.sichtbar.empty()) t = L"Complete characters as the game builds them (body, head, hair, clothes). Double-click to import.";
+        else if (f.katalog != nullptr) t = L"Nothing matches - try another tab or a shorter search.";
+    } else if (g.size() == 1) t = Breit(f.katalog->meshes[g[0]].file);
     else if (g.size() > 1) {
         t = std::to_wstring(g.size()) + L" parts -> one character:  ";
         for (size_t i = 0; i < g.size(); ++i) t += (i ? L" + " : L"") + Breit(f.katalog->meshes[g[i]].name);
-    } else if (!f.sichtbar.empty()) t = L"Double-click to import. Ctrl+click body, head and hair to combine them into one character.";
+    } else if (!f.sichtbar.empty()) t = L"Single meshes. Double-click to import; Ctrl+click several parts to combine them on one skeleton.";
     else if (f.katalog != nullptr) t = L"Nothing matches - try another tab or a shorter search.";
     SetDlgItemTextW(f.h, IDC_DETAIL, t.c_str());
 }
@@ -259,16 +282,28 @@ void FuelleListe(Fenster& f) {
     const std::vector<std::string> woerter = Suchwoerter(f.h, IDC_SUCHE);
     f.sichtbar.clear();
     std::fill(std::begin(f.anzahl), std::end(f.anzahl), size_t(0));
+    auto passt = [&woerter](const std::string& text) {
+        const std::string k = js::Lower(text);
+        for (const std::string& w : woerter) if (k.find(w) == std::string::npos) return false;
+        return true;
+    };
     if (f.katalog != nullptr) {
+        for (size_t i = 0; i < f.katalog->figuren.size(); ++i) {
+            const js::FigurEintrag& fe = f.katalog->figuren[i];
+            if (!FigurSichtbar(fe)) continue;
+            ++f.anzahl[kFiguren];
+            if (!IstFigurReiter(f.kategorie)) continue;
+            std::string text = fe.name + " " + fe.file;
+            for (const auto& t : fe.teile) text += " " + t.mesh;
+            if (passt(text)) f.sichtbar.push_back(i);
+        }
         for (size_t i = 0; i < f.katalog->meshes.size(); ++i) {
             const js::MeshEintrag& m = f.katalog->meshes[i];
-            ++f.anzahl[m.kategorie];
+            ++f.anzahl[1 + m.kategorie];
             ++f.anzahl[kKategorien - 1];
-            if (f.kategorie < kKategorien - 1 && m.kategorie != f.kategorie) continue;
-            const std::string k = js::Lower(m.file);
-            bool alle = true;
-            for (const std::string& w : woerter) if (k.find(w) == std::string::npos) { alle = false; break; }
-            if (alle) f.sichtbar.push_back(i);
+            if (IstFigurReiter(f.kategorie)) continue;
+            if (f.kategorie < kKategorien - 1 && m.kategorie != MeshKategorie(f.kategorie)) continue;
+            if (passt(m.file)) f.sichtbar.push_back(i);
         }
     }
     for (int k = 0; k < kKategorien; ++k) {
@@ -308,8 +343,11 @@ void Lade(Fenster& f) {
         f.katalog = nullptr;
         Status(f, L"Could not read the game: " + Breit(fehler), true);
     } else {
-        Status(f, std::to_wstring(f.katalog->meshes.size()) + L" skeletal meshes, " + std::to_wstring(f.katalog->anims.size()) +
-                      L" animations in " + std::to_wstring(f.game->Ar().Containers().size()) + L" containers.");
+        size_t figuren = 0;
+        for (const auto& fe : f.katalog->figuren) if (FigurSichtbar(fe)) ++figuren;
+        Status(f, std::to_wstring(figuren) + L" characters, " + std::to_wstring(f.katalog->meshes.size()) + L" skeletal meshes, " +
+                      std::to_wstring(f.katalog->anims.size()) + L" animations in " + std::to_wstring(f.game->Ar().Containers().size()) +
+                      L" containers.");
     }
     FuelleListe(f);
 }
@@ -317,13 +355,32 @@ void Lade(Fenster& f) {
 void Importiere(Fenster& f) {
     const std::vector<size_t> g = Gewaehlt(f);
     if (g.empty() || f.katalog == nullptr || f.game == nullptr) return;
+    ImportOptionen o;
+    o.texturen = f.texturen;
+    if (IstFigurReiter(f.kategorie)) {
+        // Jede Figur fuer sich, nebeneinander (1,5 m Abstand)
+        size_t gut = 0;
+        std::wstring letzter;
+        for (size_t n = 0; n < g.size(); ++n) {
+            const js::FigurEintrag& fe = f.katalog->figuren[g[n]];
+            Status(f, L"Importing " + Breit(fe.name) + L" (" + std::to_wstring(n + 1) + L"/" + std::to_wstring(g.size()) + L", " +
+                          std::to_wstring(fe.teile.size()) + L" parts)…");
+            HCURSOR alt = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+            o.versatzX = 150.0f * static_cast<float>(n);
+            std::wstring bericht;
+            const bool ok = ImportiereFigur(*f.game, fe.teile, fe.name, o, bericht);
+            SetCursor(alt);
+            if (ok) { ++gut; f.importiert = true; }
+            letzter = (ok ? L"Imported " : L"Import failed: ") + bericht;
+        }
+        Status(f, g.size() == 1 ? letzter : std::to_wstring(gut) + L" of " + std::to_wstring(g.size()) + L" characters imported. " + letzter, gut == 0);
+        return;
+    }
     std::vector<std::string> pfade;
     for (size_t i : g) pfade.push_back(f.katalog->meshes[i].file);
     Status(f, L"Importing " + std::to_wstring(pfade.size()) + L" part(s) (skeleton, meshes, skin" + (f.texturen ? L", textures" : L"") + L")…");
     HCURSOR alt = SetCursor(LoadCursor(nullptr, IDC_WAIT));
     std::wstring bericht;
-    ImportOptionen o;
-    o.texturen = f.texturen;
     const bool ok = ImportiereFigur(*f.game, pfade, o, bericht);
     SetCursor(alt);
     if (ok) f.importiert = true;

@@ -54,6 +54,60 @@ void M34::ApplyDir(const float* v, double* o) const {
     for (int k = 0; k < 3; k++) o[k] = m[k * 4] * v[0] + m[k * 4 + 1] * v[1] + m[k * 4 + 2] * v[2];
 }
 
+bool LadeTeile(Game& g, const std::vector<FigurTeil>& teile, std::vector<SkelMesh>& aus, std::string& log, std::string& fehler) {
+    char b[700];
+    for (const FigurTeil& tl : teile) {
+        SkelMesh m;
+        std::string e;
+        if (!ReadSkeletalMesh(g, tl.mesh, m, e)) {
+            snprintf(b, sizeof b, "FEHLER %s: %s\n", tl.mesh.c_str(), e.c_str());
+            log += b;
+            fehler += m.name.empty() ? tl.mesh : m.name;
+            fehler += ": " + e + "; ";
+            continue;
+        }
+        // Materialien, die der Blueprint bzw. die Customization ersetzt
+        for (size_t k = 0; k < tl.materialien.size() && k < m.materials.size(); ++k)
+            if (!tl.materialien[k].empty()) {
+                snprintf(b, sizeof b, "  Slot %zu: %s statt %s\n", k, tl.materialien[k].c_str(), m.materials[k].c_str());
+                log += b;
+                m.materials[k] = tl.materialien[k];
+            }
+        // Am Socket des Hauptmeshes (erstes Teil = CharacterMesh0) befestigt: Waffe in der Hand
+        if (!tl.socket.empty()) {
+            std::string knochen;
+            float sr[4], sp[3], ss[3];
+            bool gefunden = !aus.empty() && FindeSocket(g, aus.front(), tl.socket, knochen, sr, sp, ss);
+            if (!gefunden && !aus.empty() && aus.front().skel.Find(tl.socket) >= 0) {
+                // UE haengt auch direkt an einen Knochen (AttachToName = Knochenname)
+                knochen = tl.socket;
+                sr[0] = sr[1] = sr[2] = 0; sr[3] = 1;
+                sp[0] = sp[1] = sp[2] = 0;
+                ss[0] = ss[1] = ss[2] = 1;
+                gefunden = true;
+            }
+            if (!gefunden) {
+                snprintf(b, sizeof b, "Teil %s: Socket %s nicht gefunden - weggelassen\n", m.name.c_str(), tl.socket.c_str());
+                log += b;
+                fehler += m.name + ": socket " + tl.socket + " not found; ";
+                continue;
+            }
+            const M34 lage = M34::From(sr, sp, ss) * M34::From(tl.relRot, tl.relPos, tl.relScale);
+            m.hatAnhang = true;
+            m.anhangKnochen = knochen;
+            for (int c = 0; c < 12; ++c) m.anhangLage[c] = lage.m[c];
+            snprintf(b, sizeof b, "  am Socket %s (Knochen %s)\n", tl.socket.c_str(), knochen.c_str());
+            log += b;
+        }
+        snprintf(b, sizeof b, "Teil %s: %u Vertices, %zu Dreiecke, %zu Knochen, %zu Sektionen, %u UV, %u Einfluesse, Skelett %s\n",
+                 m.name.c_str(), m.numVerts, m.indices.size() / 3, m.skel.bones.size(), m.sections.size(), m.numUV, m.maxInf,
+                 m.skeletonPath.c_str());
+        log += b;
+        aus.push_back(std::move(m));
+    }
+    return !aus.empty();
+}
+
 std::vector<M34> GlobalPose(const RefSkeleton& sk) {
     std::vector<M34> g(sk.bones.size());
     for (size_t i = 0; i < sk.bones.size(); i++) {
@@ -80,6 +134,7 @@ bool BaueFigur(std::vector<SkelMesh>& teile, Figur& f, std::string& log) {
         bool unter = false;
         for (size_t j = 0; j < teile.size() && !unter; j++) if (j != i && haengtUnter(i, j)) unter = true;
         int rang = (unter ? 0 : 1 << 20) + (int)teile[i].skel.bones.size();
+        if (teile[i].hatAnhang) rang = -1;              // Waffen am Socket sind nie das Hauptteil
         if (rang > besterRang) { besterRang = rang; haupt = i; }
     }
     if (haupt != 0) std::swap(teile[0], teile[haupt]);
@@ -94,14 +149,29 @@ bool BaueFigur(std::vector<SkelMesh>& teile, Figur& f, std::string& log) {
         const std::vector<M34> gTeil = GlobalPose(m.skel);
         std::vector<int> map(m.skel.bones.size(), -1);
         size_t gemeinsam = 0, neu = 0;
+        // Am Socket befestigt (Waffe): eigene Knochen, die Wurzeln haengen am Socket-Knochen
+        int anhang = -1;
+        M34 anhangLage;
+        if (m.hatAnhang) {
+            anhang = f.skel.Find(m.anhangKnochen);
+            for (int c = 0; c < 12; c++) anhangLage.m[c] = m.anhangLage[c];
+            if (anhang < 0) {
+                snprintf(b, sizeof b, "Teil %s: Socket-Knochen %s fehlt - an die Wurzel gehaengt\n", m.name.c_str(), m.anhangKnochen.c_str());
+                log += b;
+            }
+        }
         for (size_t i = 0; i < m.skel.bones.size(); i++) {
             const Bone& bn = m.skel.bones[i];
-            int idx = f.skel.Find(bn.name);
+            int idx = m.hatAnhang ? -1 : f.skel.Find(bn.name);
             if (idx >= 0) { map[i] = idx; gemeinsam++; continue; }
             Bone nb = bn;
             nb.parent = (bn.parent >= 0 && bn.parent < (int)i) ? map[bn.parent] : -1;
-            f.skel.bones.push_back(nb);
             M34 l = M34::From(nb.rot, nb.pos, nb.scale);
+            if (nb.parent < 0 && m.hatAnhang) {
+                l = anhangLage * l;
+                nb.parent = anhang;
+            }
+            f.skel.bones.push_back(nb);
             f.global.push_back(nb.parent >= 0 ? f.global[nb.parent] * l : l);
             map[i] = (int)f.skel.bones.size() - 1;
             neu++;

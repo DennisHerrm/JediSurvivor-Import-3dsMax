@@ -93,7 +93,34 @@ std::vector<std::string> Liste(const MCHAR* s) {
 
 class JSImportFP : public FPStaticInterface {
 public:
-    enum { fn_showDialog = 0, fn_version = 1, fn_importCharacter = 2, fn_applyAnimation = 3, fn_showAnimDialog = 4, fn_loadAnims = 5 };
+    enum { fn_showDialog = 0, fn_version = 1, fn_importCharacter = 2, fn_applyAnimation = 3, fn_showAnimDialog = 4, fn_loadAnims = 5,
+           fn_importBlueprint = 6 };
+
+    // Figur wie im Spiel: Name aus dem Reiter "Characters" (z. B. "Merrin") oder Blueprint-Pfad
+    const MCHAR* importBlueprint(const MCHAR* ordner, const MCHAR* bp, int flags) {
+        static MSTR antwort;
+        js::Game* g = nullptr;
+        const js::Katalog* k = nullptr;
+        std::string fehler;
+        if (!jsi::Spiel(ordner ? ordner : _T(""), g, k, fehler)) { antwort = MSTR(_T("ERROR: ")) + MSTR::FromUTF8(fehler.c_str()); return antwort.data(); }
+        const std::string w = jsi::Utf8(bp ? bp : _T(""));
+        std::vector<js::FigurTeil> teile;
+        std::string name;
+        for (const auto& fe : k->figuren)
+            if (_stricmp(fe.name.c_str(), w.c_str()) == 0 || _stricmp(fe.file.c_str(), w.c_str()) == 0) { teile = fe.teile; name = fe.name; break; }
+        if (teile.empty()) {
+            js::LoeseBlueprint(*g, w, teile, nullptr, true);
+            name = js::Katalog::Blatt(w);
+        }
+        if (teile.empty()) { antwort = _T("ERROR: no such character / blueprint without meshes"); return antwort.data(); }
+        jsi::ImportOptionen o;
+        if (flags < 0) o.texturen = jsi::LiesEinstellung(L"Texturen") != L"0";
+        else { o.texturen = (flags & 1) != 0; o.normalMaps = (flags & 2) != 0; o.skin = (flags & 4) == 0; }
+        std::wstring bericht;
+        const bool ok = jsi::ImportiereFigur(*g, teile, name, o, bericht);
+        antwort = MSTR(ok ? _T("") : _T("ERROR: ")) + MSTR(bericht.c_str());
+        return antwort.data();
+    }
 
     BOOL showDialog() { return jsi::OeffneFenster() >= 0 ? TRUE : FALSE; }
     BOOL showAnimDialog() { return jsi::OeffneAnimFenster() >= 0 ? TRUE : FALSE; }
@@ -148,6 +175,7 @@ public:
         FN_3(fn_applyAnimation, TYPE_STRING, applyAnimation, TYPE_STRING, TYPE_STRING, TYPE_BOOL)
         FN_0(fn_showAnimDialog, TYPE_BOOL, showAnimDialog)
         FN_3(fn_loadAnims, TYPE_STRING, loadAnimations, TYPE_STRING, TYPE_STRING, TYPE_INT)
+        FN_3(fn_importBlueprint, TYPE_STRING, importBlueprint, TYPE_STRING, TYPE_STRING, TYPE_INT)
     END_FUNCTION_MAP
 };
 
@@ -168,6 +196,10 @@ static JSImportFP theJSImportFP(
         _T("gameFolder"), 0, TYPE_STRING,
         _T("animations"), 0, TYPE_STRING,
         _T("gap"), 0, TYPE_INT,
+    JSImportFP::fn_importBlueprint, _T("importBlueprint"), 0, TYPE_STRING, 0, 3,
+        _T("gameFolder"), 0, TYPE_STRING,
+        _T("character"), 0, TYPE_STRING,
+        _T("flags"), 0, TYPE_INT,
     p_end);
 
 __declspec(dllexport) const TCHAR* LibDescription() {

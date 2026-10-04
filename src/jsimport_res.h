@@ -6,11 +6,12 @@
 #define IDC_ORDNER          1002
 #define IDC_DURCHSUCHEN     1003
 #define IDC_STATUS          1004
-#define IDC_TAB0            1010   // .. IDC_TAB0 + 4
+#define IDC_TAB0            1010   // .. IDC_TAB0 + 5
 #define IDC_TAB1            1011
 #define IDC_TAB2            1012
 #define IDC_TAB3            1013
 #define IDC_TAB4            1014
+#define IDC_TAB5            1015
 #define IDC_TEXTUREN        1016
 #define IDC_SUCHE_LABEL     1017
 #define IDC_SUCHE           1018

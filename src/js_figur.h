@@ -7,6 +7,7 @@
 // Knochen, die nur ein Teil hat, haengen mit ihrer lokalen Lage am Eltern.
 #pragma once
 #include "js_mesh.h"
+#include "js_bp.h"
 
 namespace js {
 
@@ -29,6 +30,10 @@ struct Figur {
 
 // teile wird verschoben. Das Teil mit den meisten Knochen gibt das Skelett vor.
 bool BaueFigur(std::vector<SkelMesh>& teile, Figur& f, std::string& log);
+
+// Teile einer Figur lesen: ersetzte Materialien eintragen, Socket-Teile (Waffen) am Hauptmesh
+// (erstes Teil) befestigen. log: eine Zeile je Teil; fehler: was weggelassen wurde.
+bool LadeTeile(Game& g, const std::vector<FigurTeil>& teile, std::vector<SkelMesh>& aus, std::string& log, std::string& fehler);
 
 std::vector<M34> GlobalPose(const RefSkeleton& sk);
 

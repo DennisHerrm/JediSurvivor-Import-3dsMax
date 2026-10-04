@@ -559,6 +559,22 @@ Mtl* BaueMaterial(Interface* ip, const std::string& name, const js::TexturSatz& 
     if (m == nullptr) return nullptr;
     MSTR mn = M(name);
     m->SetName(mn);
+    if (ts.unsichtbar) {
+        // Durchsichtige Ueberlagerung ohne eigene Farbe (Augenschatten, Traenenfilm): im Spiel kaum
+        // sichtbar, in Max sonst eine weisse Schale ueber dem Auge.
+        m->SetOpacity(0.0f, 0);
+        return m;
+    }
+    if (ts.hatFarbWert && ts.farbe.empty())
+        m->SetDiffuse(Color(ts.farbWert[0] / 255.0f, ts.farbWert[1] / 255.0f, ts.farbWert[2] / 255.0f), 0);
+    if (!ts.opazitaet.empty()) {
+        if (BitmapTex* ot = Bitmap(ts.opazitaet, true)) {
+            const int k = static_cast<int>(m->StdIDToChannel(ID_OP));
+            m->SetSubTexmap(k, ot);
+            m->EnableMap(k, TRUE);
+            m->SetTwoSided(TRUE);
+        }
+    }
     if (!ts.farbe.empty()) {
         if (BitmapTex* bt = Bitmap(ts.farbe, false)) {
             const int k = static_cast<int>(m->StdIDToChannel(ID_DI));
@@ -567,7 +583,7 @@ Mtl* BaueMaterial(Interface* ip, const std::string& name, const js::TexturSatz& 
             m->SetMtlFlag(MTL_TEX_DISPLAY_ENABLED, TRUE);
             ip->ActivateTexture(bt, m);
         }
-        if (ts.alpha) {
+        if (ts.alpha && ts.opazitaet.empty()) {
             if (BitmapTex* ot = Bitmap(ts.farbe, false)) {
                 ot->SetAlphaAsMono(TRUE);
                 const int k = static_cast<int>(m->StdIDToChannel(ID_OP));
@@ -640,23 +656,23 @@ std::string KurzName(const std::string& pfad) {
 //  Figur importieren
 // ------------------------------------------------------------
 bool ImportiereFigur(js::Game& g, const std::vector<std::string>& pfade, const ImportOptionen& o, std::wstring& bericht) {
+    std::vector<js::FigurTeil> t;
+    for (const std::string& p : pfade) t.push_back({ p, {}, std::string() });
+    return ImportiereFigur(g, t, std::string(), o, bericht);
+}
+
+bool ImportiereFigur(js::Game& g, const std::vector<js::FigurTeil>& teileIn, const std::string& name, const ImportOptionen& o, std::wstring& bericht) {
     Interface* ip = GetCOREInterface();
-    LogNeu(("Figur " + Verbinde(pfade)).c_str());
+    {
+        std::string titel = "Figur " + name + ":";
+        for (const auto& t : teileIn) titel += " " + t.mesh;
+        LogNeu(titel.c_str());
+    }
     const auto t0 = std::chrono::steady_clock::now();
     std::vector<js::SkelMesh> teile;
-    std::string fehler;
-    for (const std::string& p : pfade) {
-        js::SkelMesh m;
-        std::string e;
-        if (!js::ReadSkeletalMesh(g, p, m, e)) {
-            Log("FEHLER %s: %s", p.c_str(), e.c_str());
-            fehler += js::Katalog::Blatt(p) + ": " + e + "; ";
-            continue;
-        }
-        Log("Teil %s: %u Vertices, %zu Dreiecke, %zu Knochen, %zu Sektionen, %u UV, %u Einfluesse, Skelett %s", m.name.c_str(), m.numVerts,
-            m.indices.size() / 3, m.skel.bones.size(), m.sections.size(), m.numUV, m.maxInf, m.skeletonPath.c_str());
-        teile.push_back(std::move(m));
-    }
+    std::string fehler, tlog;
+    js::LadeTeile(g, teileIn, teile, tlog, fehler);
+    Log("%s", tlog.c_str());
     if (teile.empty()) { bericht = Breit(fehler.empty() ? std::string("nothing to import") : fehler); return false; }
     js::Figur f;
     std::string flog;
@@ -665,7 +681,13 @@ bool ImportiereFigur(js::Game& g, const std::vector<std::string>& pfade, const I
     js::BaueFigur(teile, f, flog);
     Log("%s", flog.c_str());
     const float mass = Massstab();
-    const std::string figurName = f.teile.front().name;
+    const std::string figurName = name.empty() ? f.teile.front().name : name;
+    if (o.versatzX != 0.0f) {
+        // Ganze Figur verschieben: Bindepose der Knochen und alle Vertices
+        for (js::M34& gm : f.global) gm.m[3] += o.versatzX;
+        for (size_t i = 0; i < f.skel.bones.size(); ++i) if (f.skel.bones[i].parent < 0) f.skel.bones[i].pos[0] += o.versatzX;
+        for (js::SkelMesh& m : f.teile) for (uint32_t v = 0; v < m.numVerts; ++v) m.pos[static_cast<size_t>(v) * 3] += o.versatzX;
+    }
 
     theHold.Suspend();
     ip->DisableSceneRedraw();
@@ -713,7 +735,7 @@ bool ImportiereFigur(js::Game& g, const std::vector<std::string>& pfade, const I
                     std::vector<std::string> prot;
                     js::LoeseMaterial(g, mp, cache, ts, &prot);
                     for (const std::string& z : prot) Log("  %s", z.c_str());
-                    texturen += (ts.farbe.empty() ? 0 : 1) + (ts.normal.empty() ? 0 : 1);
+                    texturen += (ts.farbe.empty() ? 0 : 1) + (ts.normal.empty() ? 0 : 1) + (ts.opazitaet.empty() ? 0 : 1);
                 }
                 Log("[%s s] Texturen %s", uhr().c_str(), mp.c_str());
                 if (!o.normalMaps) ts.normal.clear();

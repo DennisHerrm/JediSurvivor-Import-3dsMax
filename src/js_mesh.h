@@ -42,7 +42,14 @@ struct SkelMesh {
     std::vector<uint8_t> infWeight;         // maxInf je Vertex
     std::vector<uint32_t> indices;
     int lodCount = 0, lodUsed = 0;
+    // Am Socket befestigt (Waffe): Knochen der Figur + Lage relativ dazu (3x4, Spaltenvektoren, UE)
+    bool hatAnhang = false;
+    std::string anhangKnochen;
+    double anhangLage[12] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 };
 };
+
+// Socket eines Meshes (sonst seines Skeletts): Knochen und Lage (Quaternion, Verschiebung, Skalierung)
+bool FindeSocket(Game& g, const SkelMesh& m, const std::string& name, std::string& knochen, float rot[4], float pos[3], float scale[3]);
 
 // trace != nullptr -> Ablaufprotokoll mit Offsets
 bool ReadSkeletalMesh(Game& g, const std::string& file, SkelMesh& m, std::string& err, std::string* trace = nullptr);

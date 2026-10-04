@@ -51,10 +51,14 @@ struct ImportOptionen {
     bool texturen = true;
     bool normalMaps = true;
     bool skin = true;
+    float versatzX = 0.0f;   // cm (UE-Raum), damit mehrere Figuren nebeneinander stehen
 };
 
 // Mehrere SkeletalMeshes als eine Figur importieren (Pfade "SwGame/Content/...uasset").
 bool ImportiereFigur(js::Game& g, const std::vector<std::string>& teile, const ImportOptionen& o, std::wstring& bericht);
+// Wie das Spiel sie zusammensetzt (Blueprint): Teile mit ersetzten Materialien, name = Figurenname
+bool ImportiereFigur(js::Game& g, const std::vector<js::FigurTeil>& teile, const std::string& name, const ImportOptionen& o,
+                     std::wstring& bericht);
 
 // Eine importierte Figur in der Szene (alle Knoten tragen dieselbe js_id).
 struct SzenenFigur {

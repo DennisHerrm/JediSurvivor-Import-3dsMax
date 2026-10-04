@@ -7,14 +7,18 @@ round trip. The plugin reads the game's IoStore containers (`SwGame\Content\Paks
 
 ## Features
 
-- **Character window**: every skeletal mesh in the game (1,948), sorted into Cal / Characters / Weapons + items / World.
-- **Combine parts**: Ctrl+click body, head and hair (for example `Hero_rig` + `hero_rig_face` + `hero_rig_hair`) and
-  import them as **one character on one skeleton**. Head and hair are moved onto the body exactly as the game does it.
+- **Complete characters**: 163 characters (Cal, Merrin, Cere, Bode, Greez, Vader, Inquisitors, troopers, creatures ...)
+  are assembled exactly as the game builds them from its blueprints: body, head, hair, clothes, holsters and the
+  weapon on its hand socket - one click, nothing to pick by hand.
+- **Single parts**: every skeletal mesh in the game (1,948) in its own tabs. Ctrl+click several parts to combine them
+  on one skeleton.
 - Skeleton as Max bones, meshes with all UV channels and normals, Skin with up to 8 influences per vertex.
-- Materials with base color and normal map, decoded from the game textures (BC1–BC7) into PNG.
+- Materials with base color, normal map and opacity (hair cards, lashes), decoded from the game textures (BC1–BC7)
+  into PNG. Eyes are rebuilt like the game's eye shader (iris + sclera), hair colours from the melanin parameters.
 - **Animation window**: every animation that fits the character's skeletons (body and facial clips), search,
   root motion on/off, **Load all to timeline** with a note track and `NeoDexSequenceData` sequence attributes.
-- Animations are ACL-compressed in the game; they are decoded with the official ACL 1.3 library.
+- Animations are ACL-compressed in the game; they are decoded with the official ACL 1.3 library
+  (39,517 of 39,518 clips readable).
 
 ## Requirements
 
@@ -24,10 +28,10 @@ round trip. The plugin reads the game's IoStore containers (`SwGame\Content\Paks
 ## Usage
 
 1. Menu **Jedi Survivor Tool → Import Jedi Survivor**. The first start builds an index (about 10–30 s).
-2. Pick a mesh (or several with Ctrl+click) → **Import**.
+2. Tab **Characters** → pick a character → **Import** (or a single mesh in the other tabs).
 3. **Animations…** → pick a clip → **Load**, or **Load all to timeline**.
 
-MAXScript: `JediCpp.importCharacter "" "path1;path2"`, `JediCpp.applyAnimation "" path true`,
+MAXScript: `JediCpp.importBlueprint "" "Merrin" 3`, `JediCpp.importCharacter "" "path1;path2" 3`, `JediCpp.applyAnimation "" path true`,
 `JediCpp.loadAnimations "" "path1;path2" 10`, `JediCpp.showDialog()`, `JediCpp.showAnimDialog()`.
 
 Files: settings, log and texture cache in `%LOCALAPPDATA%\JSImport`.

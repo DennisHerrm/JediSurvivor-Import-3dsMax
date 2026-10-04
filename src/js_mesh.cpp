@@ -1,5 +1,6 @@
 // js_mesh.cpp - SkeletalMesh (UE 4.26 cooked, Jedi Survivor)
 #include "js_mesh.h"
+#include "js_bp.h"
 #include <cstdio>
 #include <cmath>
 #include <cstdarg>
@@ -158,6 +159,34 @@ bool StreamedData(Reader& r, SkelMesh& m, bool hasColors, Tr& tr) {
     }
     return !r.bad;
 }
+}
+
+bool FindeSocket(Game& g, const SkelMesh& m, const std::string& name, std::string& knochen, float rot[4], float pos[3], float scale[3]) {
+    for (const std::string& paket : { m.packageName, m.skeletonPath }) {
+        if (paket.empty()) continue;
+        Package pk;
+        std::string e;
+        if (!g.LoadPackage(paket, pk, e)) continue;
+        for (const Export& ex : pk.exports) {
+            if (ex.className != "SkeletalMeshSocket") continue;
+            Reader r(pk.data.data() + ex.dataOffset, (size_t)ex.serialSize, &pk);
+            std::vector<Prop> ps;
+            if (!ReadProps(r, ps)) continue;
+            const Prop* sn = FindProp(ps, "SocketName");
+            if (!sn || _stricmp(sn->str.c_str(), name.c_str()) != 0) continue;
+            const Prop* bn = FindProp(ps, "BoneName");
+            if (!bn) continue;
+            knochen = bn->str;
+            rot[0] = rot[1] = rot[2] = 0; rot[3] = 1;
+            pos[0] = pos[1] = pos[2] = 0;
+            scale[0] = scale[1] = scale[2] = 1;
+            if (const Prop* p = FindProp(ps, "RelativeLocation")) if (p->vec.size() >= 3) for (int c = 0; c < 3; c++) pos[c] = (float)p->vec[c];
+            if (const Prop* p = FindProp(ps, "RelativeRotation")) if (p->vec.size() >= 3) RotatorZuQuat(p->vec.data(), rot);
+            if (const Prop* p = FindProp(ps, "RelativeScale")) if (p->vec.size() >= 3) for (int c = 0; c < 3; c++) scale[c] = (float)p->vec[c];
+            return true;
+        }
+    }
+    return false;
 }
 
 bool ReadSkeleton(Game& g, const std::string& fileOrName, RefSkeleton& sk, std::string& err) {

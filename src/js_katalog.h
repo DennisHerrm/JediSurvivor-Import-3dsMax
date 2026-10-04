@@ -1,7 +1,7 @@
 // js_katalog.h - Verzeichnis aller SkeletalMeshes und AnimSequences mit ihrem Skelett
 // Aufbau einmal (parallel, ~20 s), danach aus der Cache-Datei.
 #pragma once
-#include "js_zen.h"
+#include "js_bp.h"
 #include <functional>
 
 namespace js {
@@ -23,8 +23,16 @@ struct AnimEintrag {
     bool additiv = false;
 };
 
+// Eine Figur, wie das Spiel sie aus einem Blueprint zusammensetzt
+struct FigurEintrag {
+    std::string file, name, gruppe;   // name ohne "BP_"
+    std::vector<FigurTeil> teile;
+    int kategorie = K_Figuren;
+};
+
 class Katalog {
 public:
+    std::vector<FigurEintrag> figuren;
     std::vector<MeshEintrag> meshes;
     std::vector<AnimEintrag> anims;
     // cacheDatei leer = ohne Cache; fortschritt(fertig, gesamt) kommt aus Arbeitsthreads

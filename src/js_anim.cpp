@@ -100,6 +100,59 @@ bool ReadAnimSequence(Game& g, const std::string& file, AnimClip& a, std::string
     r.skip((size_t)nbytes);
     std::string boneCodec = r.fstr();
     tr("Codec '%s'", boneCodec.c_str());
+    if (boneCodec.find("ACL") == std::string::npos) {
+        // Alter UE-Codec (AnimCompress_BitwiseCompressOnly, 49 Holster-Posen): je Spur
+        // {Verschiebung Offset, Anzahl, Drehung Offset, Anzahl}, dann die Keys ungepackt
+        // (Verschiebung 3 float, Drehung 3 float ohne W). Nur wenn die Tabelle aufgeht.
+        const uint8_t* d = static_cast<const uint8_t*>(mem);
+        const size_t tabelle = (size_t)ntr * 16;
+        if ((size_t)nbytes < tabelle) { err = "UE-Codec: Spurtabelle zu kurz"; _aligned_free(mem); return false; }
+        const size_t daten = (size_t)nbytes - tabelle;
+        std::vector<int32_t> tab((size_t)ntr * 4);
+        memcpy(tab.data(), d, tabelle);
+        int frames = std::max(1, a.numFrames);
+        for (int i = 0; i < ntr; i++) {
+            const int32_t to = tab[i * 4], tn = tab[i * 4 + 1], ro = tab[i * 4 + 2], rn = tab[i * 4 + 3];
+            const bool ok = to >= 0 && ro >= 0 && tn >= 0 && rn >= 0 && (size_t)to + (size_t)tn * 12 <= daten && (size_t)ro + (size_t)rn * 12 <= daten &&
+                            (tn <= 1 || tn == frames) && (rn <= 1 || rn == frames);
+            if (!ok) { err = "UE-Codec '" + boneCodec + "': unbekanntes Format"; _aligned_free(mem); return false; }
+        }
+        RefSkeleton ownUe;
+        if (!skel) {
+            if (!ReadSkeleton(g, a.skeletonPath, ownUe, err)) { _aligned_free(mem); return false; }
+            skel = &ownUe;
+        }
+        a.numFrames = frames;
+        a.rate = a.length > 0 && frames > 1 ? (float)(frames - 1) / a.length : 30.f;
+        a.tracks.resize(ntr);
+        const uint8_t* keys = d + tabelle;
+        for (int i = 0; i < ntr; i++) {
+            AnimTrack& t = a.tracks[i];
+            t.skelIndex = trackToSkel[i];
+            const bool gueltig = t.skelIndex >= 0 && t.skelIndex < (int)skel->bones.size();
+            t.bone = gueltig ? skel->bones[t.skelIndex].name : "";
+            t.wurzel = gueltig && skel->bones[t.skelIndex].parent < 0;
+            t.rot.resize((size_t)frames * 4);
+            t.pos.resize((size_t)frames * 3);
+            t.scl.assign((size_t)frames * 3, 1.f);
+            const int32_t to = tab[i * 4], tn = tab[i * 4 + 1], ro = tab[i * 4 + 2], rn = tab[i * 4 + 3];
+            for (int f = 0; f < frames; f++) {
+                float p[3] = { 0, 0, 0 }, q[4] = { 0, 0, 0, 1 };
+                if (tn > 0) memcpy(p, keys + to + (size_t)std::min(f, tn - 1) * 12, 12);
+                else if (gueltig) memcpy(p, skel->bones[t.skelIndex].pos, 12);
+                if (rn > 0) {
+                    memcpy(q, keys + ro + (size_t)std::min(f, rn - 1) * 12, 12);
+                    const float ww = 1.f - (q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
+                    q[3] = ww > 0 ? std::sqrt(ww) : 0.f;
+                } else if (gueltig) memcpy(q, skel->bones[t.skelIndex].rot, 16);
+                memcpy(&t.pos[(size_t)f * 3], p, 12);
+                memcpy(&t.rot[(size_t)f * 4], q, 16);
+            }
+        }
+        tr("UE-Codec: %d Spuren, %d Frames", ntr, frames);
+        _aligned_free(mem);
+        return true;
+    }
     const acl::CompressedClip* clip = static_cast<const acl::CompressedClip*>(mem);
     acl::ErrorResult res = clip->is_valid(true);
     if (res.any()) { err = std::string("ACL: ") + res.c_str(); _aligned_free(mem); return false; }

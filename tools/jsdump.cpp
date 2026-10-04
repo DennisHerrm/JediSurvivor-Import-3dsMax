@@ -3,10 +3,13 @@
 #include "js_figur.h"
 #include "js_katalog.h"
 #include "js_tex.h"
+#include "js_bp.h"
 #include <windows.h>
 #include <algorithm>
 #include <cstdio>
 #include <map>
+#include <set>
+#include <cmath>
 #include <string>
 
 using namespace js;
@@ -205,6 +208,13 @@ int wmain(int argc, wchar_t** argv) {
         for (auto& a : k.anims) if (a.skeleton.empty() || a.skeleton[0] != '/') animOhne++;
         printf("Kategorien: Cal %d, Figuren %d, Gegenstaende %d, Welt %d; Mesh ohne Skelett %zu, Anim ohne Skelett %zu\n",
                kat[0], kat[1], kat[2], kat[3], ohneSkel, animOhne);
+        int fk[K_Anzahl] = {};
+        for (auto& f : k.figuren) fk[f.kategorie]++;
+        printf("%zu Figuren aus Blueprints: Cal %d, Figuren %d, Gegenstaende %d, Welt %d\n", k.figuren.size(), fk[0], fk[1], fk[2], fk[3]);
+        if (argc > 3)
+            for (auto& f : k.figuren) {
+                printf("%-40s %zu Teile  %s\n", f.name.c_str(), f.teile.size(), f.gruppe.c_str());
+            }
     } else if (cmd == L"figur" && argc > 3) {
         // jsdump figur <ziel.obj> <mesh> [mesh ...]
         std::vector<SkelMesh> teile;
@@ -233,6 +243,69 @@ int wmain(int argc, wchar_t** argv) {
         bool ok = LoeseMaterial(g, Narrow(argv[2]), argv[3], ts, &prot);
         for (auto& z : prot) printf("%s\n", z.c_str());
         printf("%s farbe=%s normal=%s alpha=%d\n", ok ? "ok" : "NICHTS", Narrow(ts.farbe).c_str(), Narrow(ts.normal).c_str(), ts.alpha);
+    } else if (cmd == L"bp" && argc > 2) {
+        std::vector<FigurTeil> teile; std::string log;
+        bool ok = LoeseBlueprint(g, Narrow(argv[2]), teile, &log, argc > 3);
+        printf("%s%s\n", log.c_str(), ok ? "ok" : "KEINE TEILE");
+        for (auto& t : teile) {
+            printf("  %s", t.mesh.c_str());
+            for (auto& m : t.materialien) printf(" [%s]", m.c_str());
+            if (!t.socket.empty()) printf("  @%s rel %.2f %.2f %.2f", t.socket.c_str(), t.relPos[0], t.relPos[1], t.relPos[2]);
+            printf("\n");
+        }
+    } else if (cmd == L"figurtest") {
+        // Alle Figuren des Katalogs (Characters/): Teile laden, Sockets, zusammenfuehren, Materialien aufloesen
+        Katalog k;
+        if (!k.Baue(g, argc > 2 ? argv[2] : L"", err)) { printf("FEHLER %s\n", err.c_str()); return 5; }
+        int n = 0, ok = 0, teile = 0, socket = 0, matOhne = 0, mats = 0;
+        std::map<std::string, int> fehler;
+        std::set<std::string> matGesehen;
+        for (auto& fe : k.figuren) {
+            if (fe.kategorie != K_Cal && fe.kategorie != K_Figuren) continue;
+            n++;
+            std::vector<SkelMesh> ms; std::string log, fl;
+            LadeTeile(g, fe.teile, ms, log, fl);
+            for (auto& t : fe.teile) if (!t.socket.empty()) socket++;
+            teile += (int)ms.size();
+            if (!fl.empty()) { fehler[fe.name + ": " + fl]++; }
+            if (ms.empty()) continue;
+            Figur f; std::string flog;
+            if (!BaueFigur(ms, f, flog)) { fehler[fe.name + ": BaueFigur"]++; continue; }
+            bool gut = true;
+            for (auto& m : f.teile) {
+                for (uint32_t v = 0; v < m.numVerts && gut; v++) for (int c = 0; c < 3; c++) if (!std::isfinite(m.pos[v * 3 + c]) || std::fabs(m.pos[v * 3 + c]) > 1e5f) { gut = false; break; }
+                for (auto& mp : m.materials) {
+                    if (matGesehen.count(mp)) continue;
+                    matGesehen.insert(mp);
+                    mats++;
+                    if (mp.empty() || mp[0] != '/') { matOhne++; fehler["Material nicht aufloesbar in " + m.name + ": " + mp]++; }
+                }
+            }
+            if (!gut) { fehler[fe.name + ": Vertices ausserhalb"]++; continue; }
+            ok++;
+        }
+        printf("%d von %d Figuren ok, %d Teile, %d an Sockets, %d Materialien (%d nicht aufloesbar)\n", ok, n, teile, socket, mats, matOhne);
+        for (auto& fx : fehler) printf("  %s\n", fx.first.c_str());
+    } else if (cmd == L"bpfigur" && argc > 3) {
+        // jsdump bpfigur <ziel.obj> <blueprint> : Figur wie im Spiel, als OBJ
+        std::vector<FigurTeil> bt; std::string log, fehler;
+        LoeseBlueprint(g, Narrow(argv[3]), bt, nullptr, true);
+        std::vector<SkelMesh> teile;
+        LadeTeile(g, bt, teile, log, fehler);
+        Figur f;
+        BaueFigur(teile, f, log);
+        printf("%s%s\n", log.c_str(), fehler.c_str());
+        FILE* o = _wfopen(argv[2], L"w");
+        uint32_t basis = 1;
+        for (auto& m : f.teile) {
+            fprintf(o, "g %s\n", m.name.c_str());
+            for (uint32_t v = 0; v < m.numVerts; v++) fprintf(o, "v %f %f %f\n", m.pos[v * 3], m.pos[v * 3 + 2], m.pos[v * 3 + 1]);
+            for (auto& s : m.sections)
+                for (uint32_t t = 0; t < s.numTris; t++)
+                    fprintf(o, "f %u %u %u\n", m.indices[s.baseIndex + t * 3] + basis, m.indices[s.baseIndex + t * 3 + 1] + basis, m.indices[s.baseIndex + t * 3 + 2] + basis);
+            basis += m.numVerts;
+        }
+        fclose(o);
     } else if (cmd == L"knochen" && argc > 2) {
         SkelMesh m;
         if (!ReadSkeletalMesh(g, Narrow(argv[2]), m, err)) { printf("FEHLER: %s\n", err.c_str()); return 5; }
