@@ -405,8 +405,9 @@ bool LoeseMaterial(Game& g, const std::string& matPfad, const std::wstring& cach
     // "Hair Opacity" haelt dort oft noch die Vorgabe des Master-Materials (Cals Haar).
     for (const std::string& n : reihenfolge)
         if (n.find("hair mask") != std::string::npos && EndetMit(texturen[n], "_rod")) { opaz = texturen[n]; nO = n; break; }
-    // Keine Parameter? Namensregel ueber die Texturen des Materialpakets
-    if (texturen.empty())
+    // Keine Farbtextur als Parameter? Namensregel ueber die Texturen des Materialpakets
+    // (Nightbrother: Night_body_C steckt fest im Master, der Vektor "Base Color" ist nur eine Toenung)
+    if (farbe.empty() || texturen.empty())
         for (const std::string& pn : fallback) {
             std::string b = Lower(pn.substr(pn.find_last_of('/') + 1));
             if (Enthaelt(b, "detail") || Enthaelt(b, "flat") || Enthaelt(b, "default") || Enthaelt(b, "noise")) continue;

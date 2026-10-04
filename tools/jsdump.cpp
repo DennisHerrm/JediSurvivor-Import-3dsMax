@@ -286,6 +286,46 @@ int wmain(int argc, wchar_t** argv) {
         }
         printf("%d von %d Figuren ok, %d Teile, %d an Sockets, %d Materialien (%d nicht aufloesbar)\n", ok, n, teile, socket, mats, matOhne);
         for (auto& fx : fehler) printf("  %s\n", fx.first.c_str());
+    } else if (cmd == L"verweise" && argc > 2) {
+        // jsdump verweise </Game/...> : alle Pakete, deren Namensliste diesen Paketnamen enthaelt
+        const std::string ziel = Lower(Narrow(argv[2]));
+        for (auto& fr : ar.AllFiles()) {
+            size_t l = fr.path.size();
+            if (!(l > 7 && _stricmp(fr.path.c_str() + l - 7, ".uasset") == 0) && !(l > 5 && _stricmp(fr.path.c_str() + l - 5, ".umap") == 0)) continue;
+            Package pk;
+            if (!g.LoadPackage(fr.path, pk, err)) continue;
+            for (auto& n : pk.names) if (Lower(n) == ziel && Lower(pk.name) != ziel) { printf("%s\n", fr.path.c_str()); break; }
+        }
+    } else if (cmd == L"mapsuche" && argc > 2) {
+        // jsdump mapsuche <BP_Name> : Platzierungen in Levels und ihre Mesh-/Customization-Ueberschreibungen
+        const std::string klasse = Narrow(argv[2]) + "_C";
+        size_t maps = 0, treffer = 0;
+        for (auto& fr : ar.AllFiles()) {
+            if (fr.path.size() < 5 || _stricmp(fr.path.c_str() + fr.path.size() - 5, ".umap") != 0) continue;
+            Package pk;
+            if (!g.LoadPackage(fr.path, pk, err)) continue;
+            maps++;
+            for (size_t i = 0; i < pk.exports.size(); i++) {
+                if (pk.exports[i].className != klasse) continue;
+                treffer++;
+                printf("%s : %s\n", fr.path.c_str(), pk.exports[i].name.c_str());
+                for (size_t k = 0; k < pk.exports.size(); k++) {
+                    const Export& ex = pk.exports[k];
+                    if (ex.outer != (uint64_t)i) continue;
+                    if (ex.className.find("MeshComponent") == std::string::npos) continue;
+                    Reader r(pk.data.data() + ex.dataOffset, (size_t)ex.serialSize, &pk);
+                    std::vector<Prop> ps;
+                    ReadProps(r, ps);
+                    printf("   %s (%s)\n", ex.name.c_str(), ex.className.c_str());
+                    for (auto& p : ps) {
+                        if (p.name == "SkeletalMesh") printf("      SkeletalMesh %s\n", g.IndexToPath(pk, p.obj).c_str());
+                        if (p.name == "DefaultCustomizationsAssets" || p.name == "OverrideMaterials")
+                            for (auto& c : p.kids) printf("      %s %s\n", p.name.c_str(), g.IndexToPath(pk, c.obj).c_str());
+                    }
+                }
+            }
+        }
+        printf("%zu Maps, %zu Platzierungen\n", maps, treffer);
     } else if (cmd == L"bpfigur" && argc > 3) {
         // jsdump bpfigur <ziel.obj> <blueprint> : Figur wie im Spiel, als OBJ
         std::vector<FigurTeil> bt; std::string log, fehler;

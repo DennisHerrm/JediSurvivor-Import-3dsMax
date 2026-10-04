@@ -125,6 +125,44 @@ bool Unerwuenscht(const std::string& name, const std::string& mesh) {
 
 } // namespace
 
+bool LiesCustomization(Game& g, const std::string& da, FigurTeil& t, bool laden) {
+    Package pk;
+    std::string e;
+    if (!g.LoadPackage(da, pk, e) || pk.exports.empty()) return false;
+    const Export& ex = pk.exports[0];
+    if (ex.className != "RsCustomizationPiece") return false;
+    Reader r(pk.data.data() + ex.dataOffset, (size_t)ex.serialSize, &pk);
+    std::vector<Prop> ps;
+    if (!ReadProps(r, ps)) return false;
+    const Prop* rig = FindProp(ps, "CustomizationRig");
+    if (!rig || rig->str.empty()) return false;
+    t = FigurTeil();
+    t.mesh = OhneObjekt(rig->str);
+    t.quelle = pk.name;
+    if (const Prop* sl = FindProp(ps, "Slots"))
+        for (const Prop& k : sl->kids) {
+            // "ECustomizationSlot::EHeadSlot" -> "Head"
+            std::string s = k.str;
+            const size_t c = s.find("::E");
+            if (c != std::string::npos) s = s.substr(c + 3);
+            if (s.size() > 4 && s.compare(s.size() - 4, 4, "Slot") == 0) s = s.substr(0, s.size() - 4);
+            if (t.slot.empty()) t.slot = s;
+        }
+    // Erste Farbvariante: OverrideMaterials (Struct mit Slotnummer/-name und Material)
+    if (const Prop* sw = FindProp(ps, "MaterialsSwatches"))
+        if (!sw->kids.empty())
+            if (const Prop* om = sw->kids[0].Get("OverrideMaterials"))
+                for (const Prop& o : om->kids) {
+                    const Prop* m = o.Get("Material");
+                    const Prop* idx = o.Get("MaterialIndex");
+                    if (!m) for (const Prop& f : o.kids) if (f.type == "ObjectProperty" || f.type == "SoftObjectProperty") { m = &f; break; }
+                    std::string mp = m ? (m->type == "SoftObjectProperty" ? OhneObjekt(m->str) : (m->obj ? OhneObjekt(g.IndexToPath(pk, m->obj, laden)) : "")) : "";
+                    size_t slot = idx ? (size_t)idx->num : t.materialien.size();
+                    if (slot < 64) { if (t.materialien.size() <= slot) t.materialien.resize(slot + 1); t.materialien[slot] = mp; }
+                }
+    return !t.mesh.empty() && t.mesh[0] == '/';
+}
+
 bool LoeseBlueprint(Game& g, const std::string& bp, std::vector<FigurTeil>& teile, std::string* log, bool laden) {
     teile.clear();
     // Kette Kind -> Eltern laden
@@ -181,39 +219,23 @@ bool LoeseBlueprint(Game& g, const std::string& bp, std::vector<FigurTeil>& teil
     // 2. Customizations (Haare, Kopf, Kleidung). Ein Teil im Kopf-Slot ersetzt die face-Komponente.
     bool kopfSlot = false;
     for (const std::string& da : custom) {
-        Package pk;
-        std::string e;
-        if (!g.LoadPackage(da, pk, e) || pk.exports.empty()) { if (log) *log += "Customization " + da + ": " + e + "\n"; continue; }
-        const Export& ex = pk.exports[0];
-        Reader r(pk.data.data() + ex.dataOffset, (size_t)ex.serialSize, &pk);
-        std::vector<Prop> ps;
-        if (!ReadProps(r, ps)) continue;
-        const Prop* rig = FindProp(ps, "CustomizationRig");
-        if (!rig || rig->str.empty()) { if (log) *log += "Customization " + da + ": kein CustomizationRig\n"; continue; }
-        if (const Prop* sl = FindProp(ps, "Slots"))
-            for (const Prop& k : sl->kids) if (k.str.find("HeadSlot") != std::string::npos) kopfSlot = true;
-        std::vector<std::string> mats;
-        // Erste Farbvariante: OverrideMaterials (Struct mit Slotnummer/-name und Material)
-        if (const Prop* sw = FindProp(ps, "MaterialsSwatches"))
-            if (!sw->kids.empty())
-                if (const Prop* om = sw->kids[0].Get("OverrideMaterials"))
-                    for (const Prop& o : om->kids) {
-                        const Prop* m = o.Get("Material");
-                        const Prop* idx = o.Get("MaterialIndex");
-                        if (!m) for (const Prop& f : o.kids) if (f.type == "ObjectProperty" || f.type == "SoftObjectProperty") { m = &f; break; }
-                        std::string mp = m ? (m->type == "SoftObjectProperty" ? OhneObjekt(m->str) : (m->obj ? OhneObjekt(g.IndexToPath(pk, m->obj, laden)) : "")) : "";
-                        size_t slot = idx ? (size_t)idx->num : mats.size();
-                        if (slot < 64) { if (mats.size() <= slot) mats.resize(slot + 1); mats[slot] = mp; }
-                    }
-        dazu(OhneObjekt(rig->str), mats, OhneObjekt(da), nullptr);
+        FigurTeil t;
+        if (!LiesCustomization(g, da, t, laden)) { if (log) *log += "Customization " + da + ": nicht lesbar\n"; continue; }
+        if (t.slot == "Head") kopfSlot = true;
+        const size_t vorher = teile.size();
+        dazu(t.mesh, t.materialien, t.quelle, nullptr);
+        if (teile.size() > vorher) teile.back().slot = t.slot;
     }
     // 3. Weitere sichtbare Komponenten: per Leader-Pose (ohne Socket) oder am Socket des Hauptmeshes
     for (auto& kv : alle) {
         const Komponente& k = kv.second;
         if (k.haupt || k.versteckt || Unerwuenscht(kv.first, k.mesh)) continue;
-        if (kopfSlot && Lower(kv.first).find("face") != std::string::npos) continue;
+        const bool gesicht = Lower(kv.first).find("face") != std::string::npos;
+        if (kopfSlot && gesicht) continue;
         if (!k.socket.empty() && !k.eltern.empty() && k.eltern != hauptName) continue;   // haengt an etwas anderem
+        const size_t vorher = teile.size();
         dazu(k.mesh, k.mats, kv.first, &k);
+        if (gesicht && teile.size() > vorher) teile.back().slot = "Head";
     }
     if (log) for (auto& t : teile) *log += "Teil " + t.mesh + "  (" + t.quelle + (t.socket.empty() ? "" : ", Socket " + t.socket) + ")\n";
     return !teile.empty();

@@ -17,6 +17,7 @@ struct FigurTeil {
     std::vector<std::string> materialien;     // Override je Materialslot ("" = keins)
     std::string quelle;                       // Komponente bzw. Customization-Asset
     // An einem Socket des Hauptmeshes (Waffe in der Hand); sonst leer = Leader-Pose ueber Knochennamen
+    std::string slot;                         // Customization-Slot ("Head", "Hair" ...) bzw. "face"-Komponente -> "Head"
     std::string socket;
     float relRot[4] = { 0, 0, 0, 1 }, relPos[3] = { 0, 0, 0 }, relScale[3] = { 1, 1, 1 };
 };
@@ -24,6 +25,10 @@ struct FigurTeil {
 // bp: Paketname "/Game/..." oder Datei "SwGame/Content/...uasset".
 // laden=false: nur Schnellaufloesung (threadsicher, fuer den Katalog)
 bool LoeseBlueprint(Game& g, const std::string& bp, std::vector<FigurTeil>& teile, std::string* log = nullptr, bool laden = false);
+
+// Ein RsCustomizationPiece lesen: Mesh (CustomizationRig), Slot (ohne "ECustomizationSlot::E...Slot"),
+// Materialien der ersten Farbvariante
+bool LiesCustomization(Game& g, const std::string& da, FigurTeil& teil, bool laden = false);
 
 // UE FRotator (Pitch, Yaw, Roll in Grad) -> Quaternion x y z w
 void RotatorZuQuat(const double pyr[3], float q[4]);

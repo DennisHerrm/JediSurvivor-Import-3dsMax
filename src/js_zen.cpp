@@ -242,6 +242,16 @@ bool Game::LoadPackage(const std::string& fileOrName, Package& pk, std::string& 
         ex.className = dt == std::string::npos ? cn : cn.substr(dt + 1);
         if (ex.className.empty()) ex.className = "?";
     }
+    // Klassen aus anderen Paketen (Blueprints, "BP_Harr_C") ueber die Schnellaufloesung benennen
+    for (auto& ex : pk.exports) {
+        if (ex.className != "?" || (ex.cls >> 62) != 2) continue;
+        for (size_t k = 0; k < pk.imports.size(); k++)
+            if (pk.imports[k] == ex.cls) {
+                std::string pn, on, cn;
+                if (ResolveImport(pk, (int)k, pn, on, cn, false)) ex.className = on;
+                break;
+            }
+    }
     // Export-Bundles: Kopfzeilen, dann Eintraege; Daten liegen in Serialize-Reihenfolge hinter dem Kopf
     size_t nTotal = (size_t)(grOff - bunOff) / 8, nh = 0, sum = 0;
     std::vector<std::pair<uint32_t, uint32_t>> heads;

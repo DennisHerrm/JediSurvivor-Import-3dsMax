@@ -7,10 +7,11 @@
 #include <cstdio>
 #include <algorithm>
 #include <map>
+#include <set>
 
 namespace js {
 
-static const char* kCacheKennung = "JSIKATALOG 3";
+static const char* kCacheKennung = "JSIKATALOG 4";
 
 std::string Katalog::Blatt(const std::string& file) {
     size_t sl = file.find_last_of('/');
@@ -109,6 +110,7 @@ static bool LiesCache(const std::wstring& datei, const std::string& fp, Katalog&
                         for (int c = 0; c < 3; c++) { t.relPos[c] = (float)atof(z[4 + c].c_str()); t.relScale[c] = (float)atof(z[7 + c].c_str()); }
                     }
                 }
+                if (feld.size() > 4) t.slot = feld[4];
                 fe.teile.push_back(t);
             }
             fe.name = Katalog::Blatt(fe.file); if (fe.name.rfind("BP_", 0) == 0) fe.name = fe.name.substr(3);
@@ -137,6 +139,7 @@ static void SchreibeCache(const std::wstring& datei, const std::string& fp, cons
             if (!t.socket.empty())
                 fprintf(f, "%.7g,%.7g,%.7g,%.7g,%.7g,%.7g,%.7g,%.7g,%.7g,%.7g", t.relRot[0], t.relRot[1], t.relRot[2], t.relRot[3],
                         t.relPos[0], t.relPos[1], t.relPos[2], t.relScale[0], t.relScale[1], t.relScale[2]);
+            fprintf(f, "|%s", t.slot.c_str());
         }
         fprintf(f, "\n");
     }
@@ -174,6 +177,7 @@ bool Katalog::Baue(Game& g, const std::wstring& cacheDatei, std::string& err, co
                     if (ex.className == "SkeletalMeshComponent" || ex.className == "RsActorSkeletalMeshComponent") komp = true;
                 }
                 if (bp && komp && me < 0) erg[i].art = 'B';
+                else if (!pk.exports.empty() && pk.exports[0].className == "RsCustomizationPiece") erg[i].art = 'C';
                 else if (me >= 0) {
                     const Export& ex = pk.exports[me];
                     Reader r(pk.data.data() + ex.dataOffset, (size_t)ex.serialSize, &pk);
@@ -219,6 +223,33 @@ bool Katalog::Baue(Game& g, const std::wstring& cacheDatei, std::string& err, co
     std::vector<std::thread> th2;
     for (unsigned t = 0; t < n; t++) th2.emplace_back(bpArbeit);
     for (auto& t : th2) t.join();
+    // Figuren ohne Kopf: Customization-Teile, die nach der Figur heissen ("BaseFemale_Face_Toa" fuer
+    // BP_Toa) - im Spiel setzt die Figur im Level sie ein. Nur Slots, die der Figur noch fehlen.
+    std::vector<FigurTeil> stuecke;
+    for (size_t i = 0; i < liste.size(); i++) {
+        if (erg[i].art != 'C') continue;
+        FigurTeil t;
+        if (LiesCustomization(g, liste[i]->path, t, false)) stuecke.push_back(t);
+    }
+    for (size_t i = 0; i < bps.size(); i++) {
+        std::vector<FigurTeil>& tl = bpTeile[i];
+        if (tl.empty()) continue;
+        std::set<std::string> slots, teilMeshes;
+        for (auto& t : tl) { if (!t.slot.empty()) slots.insert(t.slot); teilMeshes.insert(Lower(t.mesh)); }
+        if (slots.count("Head")) continue;
+        std::string name = Lower(Blatt(liste[bps[i]]->path));
+        if (name.rfind("bp_", 0) == 0) name = name.substr(3);
+        if (name.size() < 3) continue;
+        const std::string ende = "_" + name;
+        for (const FigurTeil& s : stuecke) {
+            const std::string b = Lower(Blatt(s.quelle));
+            if (b.size() < ende.size() || b.compare(b.size() - ende.size(), ende.size(), ende) != 0) continue;
+            if (s.slot.empty() || slots.count(s.slot) || teilMeshes.count(Lower(s.mesh))) continue;
+            slots.insert(s.slot);
+            teilMeshes.insert(Lower(s.mesh));
+            tl.push_back(s);
+        }
+    }
     // Gleiche Teilelisten nur einmal (BP_Merrin_Cine == BP_Merrin): der kuerzeste Name gewinnt
     std::map<std::string, size_t> nachTeilen;
     for (size_t i = 0; i < bps.size(); i++) {
