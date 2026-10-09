@@ -28,10 +28,12 @@ round trip. The plugin reads the game's IoStore containers (`SwGame\Content\Paks
 ## Usage
 
 1. Menu **Jedi Survivor Tool → Import Jedi Survivor**. The first start builds an index (about 10–30 s).
-2. Tab **Characters** → pick a character → **Import** (or a single mesh in the other tabs).
-3. **Animations…** → pick a clip → **Load**, or **Load all to timeline**.
+2. Tab **Characters** → pick a character → **Import**. Only complete models are listed there (head, hair, body and weapons),
+   imported as one mesh. To combine single parts yourself, use the parts tabs (**Cal parts**, **Character parts**, …).
+3. **Animations…** → pick a clip → **Load**, or **Load all to timeline**. **Own clips** lists only the character's own
+   animations (its folder and its cutscene clips); **Same skeleton** also shows clips of other characters sharing the skeleton.
 
-MAXScript: `JediCpp.importBlueprint "" "Merrin" 3`, `JediCpp.importCharacter "" "path1;path2" 3`, `JediCpp.applyAnimation "" path true`,
+MAXScript: `JediCpp.importBlueprint "" "Merrin" 3` (+8 = keep parts separate), `JediCpp.importCharacter "" "path1;path2" 3`, `JediCpp.applyAnimation "" path true`,
 `JediCpp.loadAnimations "" "path1;path2" 10`, `JediCpp.showDialog()`, `JediCpp.showAnimDialog()`.
 
 Files: settings, log and texture cache in `%LOCALAPPDATA%\JSImport`.

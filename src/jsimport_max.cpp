@@ -339,7 +339,8 @@ std::vector<std::string> Trenne(const std::string& s) {
 // ------------------------------------------------------------
 //  Skelett
 // ------------------------------------------------------------
-std::vector<INode*> BaueSkelett(Interface* ip, const js::Figur& f, float mass, const std::string& id, const std::string& figurName) {
+std::vector<INode*> BaueSkelett(Interface* ip, const js::Figur& f, float mass, const std::string& id, const std::string& figurName,
+                                 const std::string& eigen) {
     const size_t n = f.skel.bones.size();
     std::vector<INode*> knoten(n, nullptr);
     std::vector<Matrix3> welt(n);
@@ -385,6 +386,7 @@ std::vector<INode*> BaueSkelett(Interface* ip, const js::Figur& f, float mass, c
         node->SetUserPropString(MSTR(_T("js_id")), M(id));
         node->SetUserPropString(MSTR(_T("js_figur")), M(figurName));
         node->SetUserPropString(MSTR(_T("js_skel")), M(skelette));
+        node->SetUserPropString(MSTR(_T("js_eigen")), M(eigen));
     }
     return knoten;
 }
@@ -688,11 +690,22 @@ bool ImportiereFigur(js::Game& g, const std::vector<js::FigurTeil>& teileIn, con
         for (size_t i = 0; i < f.skel.bones.size(); ++i) if (f.skel.bones[i].parent < 0) f.skel.bones[i].pos[0] += o.versatzX;
         for (js::SkelMesh& m : f.teile) for (uint32_t v = 0; v < m.numVerts; ++v) m.pos[static_cast<size_t>(v) * 3] += o.versatzX;
     }
+    if (o.einMesh && f.teile.size() > 1) {
+        // Ganzes Modell: Kopf, Haare, Koerper, Waffen als ein Mesh mit einem Skin
+        js::SkelMesh ganz = js::VereineTeile(f.teile, figurName);
+        ganz.skel = f.skel;
+        Log("%zu Teile zu einem Mesh vereint (%u Vertices, %zu Materialien)", f.teile.size(), ganz.numVerts, ganz.materials.size());
+        f.teile.clear();
+        f.teile.push_back(std::move(ganz));
+    }
 
     theHold.Suspend();
     ip->DisableSceneRedraw();
     const std::string id = NeueId();
-    std::vector<INode*> knoten = BaueSkelett(ip, f, mass, id, figurName);
+    std::vector<std::string> teilPfade;
+    for (const auto& t : teileIn) teilPfade.push_back(t.mesh);
+    const std::string eigen = Verbinde(js::EigeneSchluessel(o.blueprint, teilPfade, name));
+    std::vector<INode*> knoten = BaueSkelett(ip, f, mass, id, figurName, eigen);
     Log("[%s s] Skelett", uhr().c_str());
     size_t bones = 0;
     for (INode* n : knoten) if (n) ++bones;
@@ -960,6 +973,7 @@ std::vector<SzenenFigur> FigurenInSzene() {
             f.id = id;
             f.name = NodeProp(n, _T("js_figur"));
             f.skelette = Trenne(NodeProp(n, _T("js_skel")));
+            f.eigen = Trenne(NodeProp(n, _T("js_eigen")));
             it = nachId.emplace(id, aus.size()).first;
             aus.push_back(f);
         }

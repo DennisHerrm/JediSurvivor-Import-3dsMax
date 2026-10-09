@@ -32,7 +32,8 @@ constexpr int kFiguren = 0;
 // Reiter 1..4 -> js::Kategorie der Meshes, 5 = alle
 int MeshKategorie(int reiter) { return reiter - 1; }
 bool IstFigurReiter(int reiter) { return reiter == kFiguren; }
-bool FigurSichtbar(const js::FigurEintrag& fe) { return fe.kategorie == js::K_Cal || fe.kategorie == js::K_Figuren; }
+// Reiter "Characters": nur ganze Modelle (Kopf, Haare, Koerper, Waffen) - Einzelteile in den Teile-Reitern
+bool FigurSichtbar(const js::FigurEintrag& fe) { return fe.ganz && (fe.kategorie == js::K_Cal || fe.kategorie == js::K_Figuren); }
 
 enum : unsigned { kL = 1, kO = 2, kR = 4, kU = 8 };
 struct Anker {
@@ -358,7 +359,8 @@ void Importiere(Fenster& f) {
     ImportOptionen o;
     o.texturen = f.texturen;
     if (IstFigurReiter(f.kategorie)) {
-        // Jede Figur fuer sich, nebeneinander (1,5 m Abstand)
+        // Jede Figur fuer sich als ein ganzes Mesh, nebeneinander (1,5 m Abstand)
+        o.einMesh = true;
         size_t gut = 0;
         std::wstring letzter;
         for (size_t n = 0; n < g.size(); ++n) {
@@ -367,6 +369,7 @@ void Importiere(Fenster& f) {
                           std::to_wstring(fe.teile.size()) + L" parts)…");
             HCURSOR alt = SetCursor(LoadCursor(nullptr, IDC_WAIT));
             o.versatzX = 150.0f * static_cast<float>(n);
+            o.blueprint = fe.file;
             std::wstring bericht;
             const bool ok = ImportiereFigur(*f.game, fe.teile, fe.name, o, bericht);
             SetCursor(alt);

@@ -1,6 +1,7 @@
 // js_katalog.cpp - Katalog aufbauen (parallel) und zwischenspeichern
 #include "js_katalog.h"
 #include "js_anim.h"
+#include "js_figur.h"
 #include <windows.h>
 #include <atomic>
 #include <thread>
@@ -11,7 +12,7 @@
 
 namespace js {
 
-static const char* kCacheKennung = "JSIKATALOG 4";
+static const char* kCacheKennung = "JSIKATALOG 6";
 
 std::string Katalog::Blatt(const std::string& file) {
     size_t sl = file.find_last_of('/');
@@ -88,9 +89,9 @@ static bool LiesCache(const std::wstring& datei, const std::string& fp, Katalog&
             MeshEintrag m; m.file = s[1]; m.skeleton = s[2];
             m.name = Katalog::Blatt(m.file); m.gruppe = Katalog::Gruppe(m.file); m.kategorie = KategorieVon(m.file);
             k.meshes.push_back(std::move(m));
-        } else if (s.size() >= 3 && s[0] == "B") {
-            FigurEintrag fe; fe.file = s[1];
-            for (size_t i = 2; i < s.size(); i++) {
+        } else if (s.size() >= 4 && s[0] == "B") {
+            FigurEintrag fe; fe.file = s[1]; fe.ganz = s[2] == "1";
+            for (size_t i = 3; i < s.size(); i++) {
                 // mesh|mat,mat|socket|qx,qy,qz,qw,tx,ty,tz,sx,sy,sz
                 FigurTeil t;
                 auto teile = [](const std::string& m, char z) {
@@ -131,7 +132,7 @@ static void SchreibeCache(const std::wstring& datei, const std::string& fp, cons
     if (!f) return;
     fprintf(f, "%s\n", fp.c_str());
     for (auto& fi : k.figuren) {
-        fprintf(f, "B\t%s", fi.file.c_str());
+        fprintf(f, "B\t%s\t%d", fi.file.c_str(), fi.ganz ? 1 : 0);
         for (auto& t : fi.teile) {
             fprintf(f, "\t%s|", t.mesh.c_str());
             for (size_t i = 0; i < t.materialien.size(); i++) fprintf(f, "%s%s", i ? "," : "", t.materialien[i].c_str());
@@ -272,6 +273,38 @@ bool Katalog::Baue(Game& g, const std::wstring& cacheDatei, std::string& err, co
     }
     std::sort(figuren.begin(), figuren.end(), [](const FigurEintrag& a, const FigurEintrag& b) { return _stricmp(a.name.c_str(), b.name.c_str()) < 0; });
 
+    // Reiter "Characters": nur ganze Figuren. Einzelwaffen/Requisiten raus, dann je Figur die
+    // Geometrie pruefen (Kopf UND Koerper da). Parallel, nur Schnellaufloesung.
+    auto requisite = [](const FigurEintrag& fe) {
+        const std::string nm = Lower(fe.name);
+        static const char* const w[] = { "lightsaber", "weapon", "tkobject", "destruct", "dummy", "bpfx", "mocap", "_viz" };
+        for (const char* s : w) if (nm.find(s) != std::string::npos) return true;
+        if (nm == "bow" || (nm.size() > 4 && nm.compare(nm.size() - 4, 4, "_leg") == 0)) return true;
+        // Hauptteil liegt bei den Gegenstaenden (Items/), nicht bei den Figuren
+        return !fe.teile.empty() && Lower(fe.teile.front().mesh).rfind("/game/items/", 0) == 0;
+    };
+    std::vector<size_t> pruefen;
+    for (size_t i = 0; i < figuren.size(); i++)
+        if ((figuren[i].kategorie == K_Cal || figuren[i].kategorie == K_Figuren) && !requisite(figuren[i])) pruefen.push_back(i);
+    std::atomic<size_t> np{ 0 };
+    auto pruefArbeit = [&]() {
+        for (;;) {
+            size_t i = np++;
+            if (i >= pruefen.size()) break;
+            FigurEintrag& fe = figuren[pruefen[i]];
+            std::vector<SkelMesh> ms;
+            for (const FigurTeil& t : fe.teile) {
+                SkelMesh m;
+                std::string e;
+                if (ReadSkeletalMesh(g, t.mesh, m, e, nullptr, false)) ms.push_back(std::move(m));
+            }
+            fe.ganz = !ms.empty() && PruefeTeile(ms).ok;
+        }
+    };
+    std::vector<std::thread> th3;
+    for (unsigned t = 0; t < n; t++) th3.emplace_back(pruefArbeit);
+    for (auto& t : th3) t.join();
+
     for (size_t i = 0; i < liste.size(); i++) {
         const Ergebnis& e = erg[i];
         if (e.art == 'M') {
@@ -290,6 +323,122 @@ bool Katalog::Baue(Game& g, const std::wstring& cacheDatei, std::string& err, co
     if (meshes.empty()) { err = "keine SkeletalMeshes gefunden"; return false; }
     if (!cacheDatei.empty()) SchreibeCache(cacheDatei, fp, *this);
     return true;
+}
+
+// ------------------------------------------------------------
+//  Eigene Clips einer Figur
+// ------------------------------------------------------------
+std::string FigurOrdner(const std::string& pfad) {
+    const std::string l = Lower(pfad);
+    const size_t c = l.find("characters/");
+    if (c == std::string::npos) return std::string();
+    static const char* const halt[] = { "rig", "animation", "animations", "anim", "anims", "logic", "skeleton", "misc",
+                                        "customization", "face", "faceajk", "materials", "textures", "mesh", "meshes" };
+    std::string aus = "characters/";
+    size_t p = c + 11;
+    int teile = 0;
+    for (;;) {
+        const size_t e = l.find('/', p);
+        if (e == std::string::npos) break;          // Dateiname zaehlt nicht
+        const std::string seg = l.substr(p, e - p);
+        bool stopp = false;
+        for (const char* h : halt) if (seg == h) { stopp = true; break; }
+        if (stopp) break;
+        aus += seg + "/";
+        ++teile;
+        p = e + 1;
+    }
+    return teile > 0 ? aus : std::string();
+}
+
+static std::string OhneStriche(std::string s) {
+    s.erase(std::remove(s.begin(), s.end(), '_'), s.end());
+    return Lower(s);
+}
+
+std::string ClipAkteur(const std::string& clipName) {
+    const std::string l = Lower(clipName);
+    size_t e = l.find("_rig");
+    if (e == std::string::npos || e == 0) e = l.find('_');
+    if (e == std::string::npos || e == 0) return std::string();
+    return OhneStriche(l.substr(0, e));
+}
+
+// Letzter Ordnername ohne Unterstriche: "characters/cere_ajk/" -> "cereajk"
+static std::string OrdnerBlatt(const std::string& f) {
+    const size_t e = f.find_last_of('/', f.size() - 2);
+    return OhneStriche(f.substr(e + 1, f.size() - e - 2));
+}
+
+// Verwandte Ordnernamen: "cereajk"/"cere", "ubermount"/"mount", "greezajk"/"greeze"
+static bool Verwandt(const std::string& a, const std::string& b) {
+    if (a.size() >= 4 && b.size() >= 4 && (a.find(b) != std::string::npos || b.find(a) != std::string::npos)) return true;
+    size_t n = 0;
+    while (n < a.size() && n < b.size() && a[n] == b[n]) ++n;
+    return n >= 5;
+}
+
+std::vector<std::string> EigeneSchluessel(const std::string& blueprint, const std::vector<std::string>& meshes, const std::string& name) {
+    // Nur der Ordner der Figur und eng verwandte Ordner. Teile aus fremden Ordnern (Koob traegt Bodes
+    // Koerper, Archer den der Sturmtruppen) bringen deren Clips NICHT mit.
+    std::set<std::string> o, k;
+    const std::string heim = FigurOrdner(blueprint);
+    const std::string heimBlatt = heim.empty() ? std::string() : OrdnerBlatt(heim);
+    const std::string nameVoll = OhneStriche(name);
+    const size_t us = name.find('_');
+    const std::string nameStamm = OhneStriche(us == std::string::npos ? name : name.substr(0, us));
+    auto gehoert = [&](const std::string& f) {
+        if (f.empty()) return false;
+        if (!heim.empty() && f.rfind(heim, 0) == 0) return true;    // Unterordner des eigenen
+        const std::string b = OrdnerBlatt(f);
+        return (!heimBlatt.empty() && Verwandt(b, heimBlatt)) || Verwandt(b, nameVoll);
+    };
+    if (!heim.empty()) { o.insert(heim); k.insert(heimBlatt); }
+    // wo/wk: Rueckfall fuer Figuren ohne eigene Clips (Toa, Partisan): die Ordner aller Teile
+    std::set<std::string> wo, wk;
+    for (const std::string& m : meshes) {
+        const std::string f = FigurOrdner(m);
+        if (f.empty()) continue;                   // Waffen/Gegenstaende geben keine Clips vor
+        const bool eigen = gehoert(f);
+        (eigen ? o : wo).insert(f);
+        (eigen ? k : wk).insert(OrdnerBlatt(f));
+        // Rig-Name des Teils fuer Zwischensequenzen ("InquisNine_rig" -> "inquisnine")
+        const std::string b = Katalog::Blatt(m);
+        const size_t e = b.find('_');
+        const std::string st = OhneStriche(e == std::string::npos ? b : b.substr(0, e));
+        if (st.size() >= 3) (eigen ? k : wk).insert(st);
+    }
+    if (nameVoll.size() >= 3) k.insert(nameVoll);
+    if (nameStamm.size() >= 3) k.insert(nameStamm);
+    std::vector<std::string> aus;
+    for (const std::string& x : o) aus.push_back("o:" + x);
+    for (const std::string& x : k) aus.push_back("k:" + x);
+    for (const std::string& x : wo) if (!o.count(x)) aus.push_back("wo:" + x);
+    for (const std::string& x : wk) if (!k.count(x)) aus.push_back("wk:" + x);
+    return aus;
+}
+
+EigeneClips::EigeneClips(const std::vector<std::string>& eigen, const std::vector<std::string>& sk, bool weit) {
+    for (std::string e : eigen) {
+        if (e.rfind("w", 0) == 0) { if (!weit) continue; e = e.substr(1); }
+        if (e.rfind("o:", 0) == 0) ordner.insert(Lower(e.substr(2)));
+        else if (e.rfind("k:", 0) == 0) schluessel.insert(Lower(e.substr(2)));
+    }
+    for (const std::string& s : sk) skelette.insert(Lower(s));
+}
+
+bool EigeneClips::Passt(const AnimEintrag& a) const {
+    const std::string datei = Lower(a.file);
+    bool meins = false;
+    if (datei.find("/cinematics/") != std::string::npos) meins = schluessel.count(ClipAkteur(a.name)) != 0;
+    else meins = ordner.count(FigurOrdner(datei)) != 0;
+    if (!meins) return false;
+    const std::string sk = Lower(a.skeleton);
+    if (skelette.count(sk)) return true;
+    // Clip im eigenen Ordner auf dem Koerperskelett einer anderen Figur (Cere_ATT_* auf Cals Skelett):
+    // passt ueber die Knochennamen. Fremde Skelette aus dem eigenen Ordner (alte Haare, altes Gesicht) nicht.
+    const std::string so = FigurOrdner(sk);
+    return !so.empty() && !ordner.count(so);
 }
 
 } // namespace js

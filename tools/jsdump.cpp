@@ -213,7 +213,7 @@ int wmain(int argc, wchar_t** argv) {
         printf("%zu Figuren aus Blueprints: Cal %d, Figuren %d, Gegenstaende %d, Welt %d\n", k.figuren.size(), fk[0], fk[1], fk[2], fk[3]);
         if (argc > 3)
             for (auto& f : k.figuren) {
-                printf("%-40s %zu Teile  %s\n", f.name.c_str(), f.teile.size(), f.gruppe.c_str());
+                printf("%-40s %zu Teile  %-5s %s\n", f.name.c_str(), f.teile.size(), f.ganz ? "GANZ" : "-", f.gruppe.c_str());
             }
     } else if (cmd == L"figur" && argc > 3) {
         // jsdump figur <ziel.obj> <mesh> [mesh ...]
@@ -224,6 +224,8 @@ int wmain(int argc, wchar_t** argv) {
             teile.push_back(std::move(m));
         }
         Figur f; std::string log;
+        Vollstaendigkeit vs = PruefeTeile(teile);
+        printf("Kopfknochen %d, Kopf %zu, Koerper %zu -> %s\n", vs.hatKopfKnochen ? 1 : 0, vs.kopf, vs.koerper, vs.ok ? "GANZ" : "unvollstaendig");
         BaueFigur(teile, f, log);
         printf("%s", log.c_str());
         FILE* o = _wfopen(argv[2], L"w");
@@ -269,6 +271,10 @@ int wmain(int argc, wchar_t** argv) {
             teile += (int)ms.size();
             if (!fl.empty()) { fehler[fe.name + ": " + fl]++; }
             if (ms.empty()) continue;
+            if (argc > 3) {
+                Vollstaendigkeit vs = PruefeTeile(ms);
+                printf("VS %-40s %d %7zu %7zu %s\n", fe.name.c_str(), vs.hatKopfKnochen ? 1 : 0, vs.kopf, vs.koerper, fe.ganz ? "GANZ" : "-");
+            }
             Figur f; std::string flog;
             if (!BaueFigur(ms, f, flog)) { fehler[fe.name + ": BaueFigur"]++; continue; }
             bool gut = true;
@@ -286,6 +292,37 @@ int wmain(int argc, wchar_t** argv) {
         }
         printf("%d von %d Figuren ok, %d Teile, %d an Sockets, %d Materialien (%d nicht aufloesbar)\n", ok, n, teile, socket, mats, matOhne);
         for (auto& fx : fehler) printf("  %s\n", fx.first.c_str());
+    } else if (cmd == L"eigene" && argc > 2) {
+        // jsdump eigene <cache> [figur] : eigene Clips je Figur (Reiter Characters); mit Figur: alle Clips + Schluessel
+        Katalog k;
+        if (!k.Baue(g, argv[2], err)) { printf("FEHLER %s\n", err.c_str()); return 5; }
+        const std::string nur = argc > 3 ? Narrow(argv[3]) : std::string();
+        for (auto& fe : k.figuren) {
+            if (!fe.ganz) continue;
+            if (!nur.empty() && _stricmp(fe.name.c_str(), nur.c_str()) != 0) continue;
+            std::vector<std::string> ms;
+            std::vector<std::string> sk;
+            for (auto& t : fe.teile) {
+                ms.push_back(t.mesh);
+                const std::string datei = "SwGame/Content" + t.mesh.substr(5) + ".uasset";
+                for (auto& m : k.meshes) if (_stricmp(m.file.c_str(), datei.c_str()) == 0) { sk.push_back(m.skeleton); break; }
+            }
+            const std::vector<std::string> eigen = EigeneSchluessel(fe.file, ms, fe.name);
+            EigeneClips ec(eigen, sk);
+            bool weit = false;
+            if (std::none_of(k.anims.begin(), k.anims.end(), [&](const AnimEintrag& a) { return ec.Passt(a); })) { ec = EigeneClips(eigen, sk, true); weit = true; }
+            size_t n = 0, alt = 0, cine = 0;
+            for (auto& a : k.anims) {
+                if (ec.skelette.count(Lower(a.skeleton))) alt++;
+                if (!ec.Passt(a)) continue;
+                n++;
+                if (Lower(a.file).find("/cinematics/") != std::string::npos) cine++;
+                if (!nur.empty()) printf("  %s  [%s]\n", a.file.c_str(), a.skeleton.c_str());
+            }
+            std::string ks;
+            for (auto& e : eigen) ks += e + " ";
+            printf("%-34s eigene %5zu (Zwischensequenz %4zu)  bisher %5zu  %s\n", fe.name.c_str(), n, cine, alt, ks.c_str());
+        }
     } else if (cmd == L"verweise" && argc > 2) {
         // jsdump verweise </Game/...> : alle Pakete, deren Namensliste diesen Paketnamen enthaelt
         const std::string ziel = Lower(Narrow(argv[2]));

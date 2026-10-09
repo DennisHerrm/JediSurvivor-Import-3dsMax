@@ -51,6 +51,8 @@ struct ImportOptionen {
     bool texturen = true;
     bool normalMaps = true;
     bool skin = true;
+    std::string blueprint;   // Herkunft der Figur (fuer "Own clips" im Animationsfenster)
+    bool einMesh = false;    // alle Teile einer Figur zu einem Mesh vereinen (Reiter Characters)
     float versatzX = 0.0f;   // cm (UE-Raum), damit mehrere Figuren nebeneinander stehen
 };
 
@@ -64,6 +66,7 @@ bool ImportiereFigur(js::Game& g, const std::vector<js::FigurTeil>& teile, const
 struct SzenenFigur {
     std::string id, name;
     std::vector<std::string> skelette;
+    std::vector<std::string> eigen;   // js::EigeneSchluessel - leer bei Figuren aelterer Fassungen
     size_t knochen = 0;
 };
 std::vector<SzenenFigur> FigurenInSzene();

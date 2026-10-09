@@ -52,7 +52,7 @@ struct SkelMesh {
 bool FindeSocket(Game& g, const SkelMesh& m, const std::string& name, std::string& knochen, float rot[4], float pos[3], float scale[3]);
 
 // trace != nullptr -> Ablaufprotokoll mit Offsets
-bool ReadSkeletalMesh(Game& g, const std::string& file, SkelMesh& m, std::string& err, std::string* trace = nullptr);
+bool ReadSkeletalMesh(Game& g, const std::string& file, SkelMesh& m, std::string& err, std::string* trace = nullptr, bool laden = true);
 bool ReadSkeleton(Game& g, const std::string& fileOrName, RefSkeleton& sk, std::string& err);
 
 } // namespace js

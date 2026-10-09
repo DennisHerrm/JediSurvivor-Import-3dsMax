@@ -29,6 +29,12 @@
 - Characters: `CharacterMesh0` + `DefaultCustomizationsAssets` (RsCustomizationPiece → `CustomizationRig`),
   other SkeletalMeshComponents, `SCS_Node.AttachToName` for weapons (a socket or a bone name).
   A head-slot customization replaces the `face` component.
+  The Characters tab lists only complete figures (`PruefeTeile`: vertices weighted to the `head` subtree and
+  to the rest, body at least 1/8 of the head; weapon/prop blueprints excluded) and imports them as one mesh
+  (`VereineTeile`); the parts tabs keep single parts.
+- Own clips (`EigeneClips`): clips under the character's `Characters/<Name>/` folder (plus closely related folders such as
+  `Cere_AJK`) and cutscene clips named after its rig (`Hero_rig_090_…`). Keys are stored on the bones (`js_eigen`).
+  A character without own clips falls back to the folders of its body parts.
 - Materials: parameters are collected along the parent chain and scored by name; hair cards take their opacity
   from the ROD texture (`Opacity Channel`), eyes are rebuilt from the iris map and `Iris UV Radius`,
   BC7 normal maps get Z recomputed from X/Y.

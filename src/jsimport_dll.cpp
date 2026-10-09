@@ -97,6 +97,7 @@ public:
            fn_importBlueprint = 6 };
 
     // Figur wie im Spiel: Name aus dem Reiter "Characters" (z. B. "Merrin") oder Blueprint-Pfad
+    // flags wie importCharacter, dazu 8 = Teile einzeln statt eines ganzen Meshes
     const MCHAR* importBlueprint(const MCHAR* ordner, const MCHAR* bp, int flags) {
         static MSTR antwort;
         js::Game* g = nullptr;
@@ -106,8 +107,9 @@ public:
         const std::string w = jsi::Utf8(bp ? bp : _T(""));
         std::vector<js::FigurTeil> teile;
         std::string name;
+        std::string datei = w;
         for (const auto& fe : k->figuren)
-            if (_stricmp(fe.name.c_str(), w.c_str()) == 0 || _stricmp(fe.file.c_str(), w.c_str()) == 0) { teile = fe.teile; name = fe.name; break; }
+            if (_stricmp(fe.name.c_str(), w.c_str()) == 0 || _stricmp(fe.file.c_str(), w.c_str()) == 0) { teile = fe.teile; name = fe.name; datei = fe.file; break; }
         if (teile.empty()) {
             js::LoeseBlueprint(*g, w, teile, nullptr, true);
             name = js::Katalog::Blatt(w);
@@ -116,6 +118,8 @@ public:
         jsi::ImportOptionen o;
         if (flags < 0) o.texturen = jsi::LiesEinstellung(L"Texturen") != L"0";
         else { o.texturen = (flags & 1) != 0; o.normalMaps = (flags & 2) != 0; o.skin = (flags & 4) == 0; }
+        o.einMesh = flags < 0 || (flags & 8) == 0;
+        o.blueprint = datei;
         std::wstring bericht;
         const bool ok = jsi::ImportiereFigur(*g, teile, name, o, bericht);
         antwort = MSTR(ok ? _T("") : _T("ERROR: ")) + MSTR(bericht.c_str());

@@ -3,6 +3,7 @@
 #pragma once
 #include "js_bp.h"
 #include <functional>
+#include <set>
 
 namespace js {
 
@@ -28,6 +29,9 @@ struct FigurEintrag {
     std::string file, name, gruppe;   // name ohne "BP_"
     std::vector<FigurTeil> teile;
     int kategorie = K_Figuren;
+    // Gehoert in den Reiter "Characters": eine echte Figur (keine Einzelwaffe/Requisite) und
+    // vollstaendig - Kopf, Haare und Koerper sind da (PruefeTeile)
+    bool ganz = false;
 };
 
 class Katalog {
@@ -40,6 +44,22 @@ public:
               const std::function<void(size_t, size_t)>& fortschritt = {});
     static std::string Gruppe(const std::string& file);
     static std::string Blatt(const std::string& file);
+};
+
+// ---- Eigene Clips einer Figur ----
+// Figurenordner eines Pfads: "/Game/Characters/Hero/Rig/..." -> "characters/hero/",
+// ".../Characters/Heads/Male/Maurice/Rig/..." -> "characters/heads/male/maurice/"; leer ausserhalb von Characters/.
+std::string FigurOrdner(const std::string& pfad);
+// Akteur einer Zwischensequenz: "Hero_rig_090_011000_COR_..." -> "hero", "bode_infiltration" -> "bode"
+std::string ClipAkteur(const std::string& clipName);
+// Was einer Figur gehoert: ihr Ordner und eng verwandte ("o:characters/hero/"), Namensschluessel
+// ("k:hero") fuer Zwischensequenz-Clips; "wo:"/"wk:" = Ordner fremder Teile, nur als Rueckfall
+std::vector<std::string> EigeneSchluessel(const std::string& blueprint, const std::vector<std::string>& meshes, const std::string& name);
+struct EigeneClips {
+    std::set<std::string> ordner, schluessel, skelette;   // alles klein
+    // weit: auch die Ordner fremder Teile (fuer Figuren ohne eigene Clips)
+    EigeneClips(const std::vector<std::string>& eigen, const std::vector<std::string>& skelette, bool weit = false);
+    bool Passt(const AnimEintrag& a) const;
 };
 
 } // namespace js

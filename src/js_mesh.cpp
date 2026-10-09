@@ -203,7 +203,7 @@ bool ReadSkeleton(Game& g, const std::string& fileOrName, RefSkeleton& sk, std::
     return true;
 }
 
-bool ReadSkeletalMesh(Game& g, const std::string& file, SkelMesh& m, std::string& err, std::string* trace) {
+bool ReadSkeletalMesh(Game& g, const std::string& file, SkelMesh& m, std::string& err, std::string* trace, bool laden) {
     Tr tr{ trace };
     Package pk;
     if (!g.LoadPackage(file, pk, err)) return false;
@@ -215,7 +215,7 @@ bool ReadSkeletalMesh(Game& g, const std::string& file, SkelMesh& m, std::string
     std::vector<Prop> ps;
     if (!ReadProps(r, ps)) { err = "Eigenschaften kaputt"; return false; }
     if (const Prop* p = FindProp(ps, "Skeleton")) {
-        std::string path = g.IndexToPath(pk, p->obj);
+        std::string path = g.IndexToPath(pk, p->obj, laden);
         size_t dot = path.find('.');
         m.skeletonPath = dot == std::string::npos ? path : path.substr(0, dot);
     }
@@ -232,7 +232,7 @@ bool ReadSkeletalMesh(Game& g, const std::string& file, SkelMesh& m, std::string
         std::string slot = r.fname();
         if (r.b32()) r.fname();       // ImportedMaterialSlotName
         r.skip(24);                   // UVChannelData
-        std::string path = g.IndexToPath(pk, mi);
+        std::string path = g.IndexToPath(pk, mi, laden);
         size_t dot = path.find('.');
         m.materials.push_back(dot == std::string::npos ? path : path.substr(0, dot));
         m.slotNames.push_back(slot);

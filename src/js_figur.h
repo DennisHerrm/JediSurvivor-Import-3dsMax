@@ -37,4 +37,14 @@ bool LadeTeile(Game& g, const std::vector<FigurTeil>& teile, std::vector<SkelMes
 
 std::vector<M34> GlobalPose(const RefSkeleton& sk);
 
+// Alle Teile einer gebauten Figur zu EINEM Mesh (eine Haut, ein Multi-Material): Vertices,
+// UV-Kanaele (auf die groesste Zahl aufgefuellt), Einfluesse, Sektionen und Materialien
+// (gleiche Materialien nur einmal). Die Einfluesse muessen schon auf f.skel zeigen.
+SkelMesh VereineTeile(const std::vector<SkelMesh>& teile, const std::string& name);
+
+// Ist die Figur vollstaendig? Menschenaehnlich (Knochen "head") heisst: Geometrie am Kopf
+// (Knochen head und darunter) UND am Koerper. Ohne head-Knochen genuegt etwas Geometrie.
+struct Vollstaendigkeit { bool hatKopfKnochen = false; size_t kopf = 0, koerper = 0; bool ok = false; };
+Vollstaendigkeit PruefeTeile(const std::vector<SkelMesh>& teile);
+
 } // namespace js

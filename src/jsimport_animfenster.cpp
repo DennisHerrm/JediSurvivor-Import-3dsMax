@@ -7,9 +7,11 @@
 //  Wurzelbewegung, "Load all to timeline", "Load", "Close".
 //
 //  Show:
-//    Own skeleton   Clips, deren Skelett eines der Figurenteile ist
-//                   (Koerper UND Gesicht - die Gesichtsclips passen auch)
-//    Same folder    Clips unter demselben Characters/<Name>-Ordner
+//    Own clips      nur die Clips der Figur selbst: ihr Characters/<Name>-Ordner und
+//                   ihre Zwischensequenz-Clips ("Hero_rig_..." fuer Cal), js::EigeneClips.
+//                   Hat eine Figur keine eigenen (Toa), die Ordner ihrer Koerperteile.
+//    Same skeleton  alle Clips, deren Skelett eines der Figurenteile ist (auch die
+//                   anderer Figuren mit demselben Skelett, z.B. Cere-Clips bei Cal)
 //    All            ohne Filter
 // ============================================================
 #include "jsimport.h"
@@ -27,7 +29,7 @@ namespace jsi {
 
 namespace {
 
-const wchar_t* const kZeige[] = { L"Own skeleton", L"Same folder", L"All" };
+const wchar_t* const kZeige[] = { L"Own clips", L"Same skeleton", L"All" };
 
 struct Fenster {
     HWND h = nullptr;
@@ -74,15 +76,6 @@ const SzenenFigur* GewaehlteFigur(const Fenster& f) {
     return (f.figurWahl >= 0 && static_cast<size_t>(f.figurWahl) < f.figuren.size()) ? &f.figuren[static_cast<size_t>(f.figurWahl)] : nullptr;
 }
 
-// "/Game/Characters/Hero/Rig/..." -> "characters/hero/"
-std::string FigurOrdner(const std::string& pfad) {
-    const std::string l = js::Lower(pfad);
-    const size_t c = l.find("characters/");
-    if (c == std::string::npos) return std::string();
-    const size_t e = l.find('/', c + 11);
-    return e == std::string::npos ? std::string() : l.substr(c, e - c + 1);
-}
-
 // ------------------------------------------------------------
 //  Liste fuellen
 // ------------------------------------------------------------
@@ -94,25 +87,27 @@ void Fuelle(Fenster& f) {
         const std::vector<std::string> woerter = Suchwoerter(f.h);
         const SzenenFigur* sf = GewaehlteFigur(f);
         int zeige = f.zeige;
-        std::set<std::string> skelette;
-        std::set<std::string> ordner;
-        if (sf != nullptr)
-            for (const std::string& s : sf->skelette) {
-                skelette.insert(js::Lower(s));
-                const std::string o = FigurOrdner(s);
-                if (!o.empty()) ordner.insert(o);
-            }
         if (zeige != 2 && sf == nullptr) {
             zeige = 2;
             hinweis = L"No Jedi: Survivor character in the scene - showing all clips. Import a character first.";
         }
-        for (size_t i = 0; i < f.katalog->anims.size(); ++i) {
-            const js::AnimEintrag& a = f.katalog->anims[i];
-            if (zeige == 0 && !skelette.count(js::Lower(a.skeleton))) continue;
-            if (zeige == 1) {
-                const std::string o = FigurOrdner(a.file);
-                if (o.empty() || !ordner.count(o)) continue;
+        const std::vector<std::string> keine;
+        js::EigeneClips eigene(sf ? sf->eigen : keine, sf ? sf->skelette : keine);
+        const auto& anims = f.katalog->anims;
+        if (zeige == 0 && sf != nullptr) {
+            if (sf->eigen.empty()) {
+                // Figur aus einer aelteren Fassung: ohne Schluessel geht nur das Skelett
+                zeige = 1;
+                hinweis = L"Character imported with an older version - showing clips of the same skeleton.";
+            } else if (std::none_of(anims.begin(), anims.end(), [&](const js::AnimEintrag& a) { return eigene.Passt(a); })) {
+                eigene = js::EigeneClips(sf->eigen, sf->skelette, true);
+                hinweis = L"No clips of its own - showing the clips of its body parts.";
             }
+        }
+        for (size_t i = 0; i < anims.size(); ++i) {
+            const js::AnimEintrag& a = anims[i];
+            if (zeige == 0 && !eigene.Passt(a)) continue;
+            if (zeige == 1 && !eigene.skelette.count(js::Lower(a.skeleton))) continue;
             const std::string k = js::Lower(a.file);
             bool alle = true;
             for (const std::string& w : woerter) if (k.find(w) == std::string::npos) { alle = false; break; }

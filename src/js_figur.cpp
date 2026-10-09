@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <algorithm>
+#include <map>
 
 namespace js {
 
@@ -106,6 +107,89 @@ bool LadeTeile(Game& g, const std::vector<FigurTeil>& teile, std::vector<SkelMes
         aus.push_back(std::move(m));
     }
     return !aus.empty();
+}
+
+SkelMesh VereineTeile(const std::vector<SkelMesh>& teile, const std::string& name) {
+    SkelMesh z;
+    z.name = name;
+    if (teile.empty()) return z;
+    z.packageName = teile.front().packageName;
+    z.skeletonPath = teile.front().skeletonPath;
+    z.skel = teile.front().skel;
+    bool alleNormalen = true, alleFarben = true;
+    for (const SkelMesh& m : teile) {
+        z.numVerts += m.numVerts;
+        z.numUV = std::max(z.numUV, m.numUV);
+        z.maxInf = std::max(z.maxInf, m.maxInf);
+        if (m.nrm.size() != (size_t)m.numVerts * 3) alleNormalen = false;
+        if (m.color.size() != m.numVerts) alleFarben = false;
+    }
+    z.pos.reserve((size_t)z.numVerts * 3);
+    z.uv.assign((size_t)z.numVerts * std::max(1u, z.numUV) * 2, 0.f);
+    z.infBone.assign((size_t)z.numVerts * z.maxInf, 0);
+    z.infWeight.assign((size_t)z.numVerts * z.maxInf, 0);
+    std::map<std::string, int> matIndex;      // Materialpfad -> Slot im Gesamtmesh
+    uint32_t vBasis = 0;
+    for (const SkelMesh& m : teile) {
+        // Materialien zusammenlegen
+        std::vector<int> neuerSlot(m.materials.size(), 0);
+        for (size_t k = 0; k < m.materials.size(); k++) {
+            const std::string schl = Lower(m.materials[k]) + (m.materials[k].empty() || m.materials[k] == "None" ? "#" + m.name + std::to_string(k) : "");
+            auto it = matIndex.find(schl);
+            if (it == matIndex.end()) {
+                it = matIndex.emplace(schl, (int)z.materials.size()).first;
+                z.materials.push_back(m.materials[k]);
+                z.slotNames.push_back(m.slotNames.size() > k ? m.slotNames[k] : m.materials[k]);
+            }
+            neuerSlot[k] = it->second;
+        }
+        z.pos.insert(z.pos.end(), m.pos.begin(), m.pos.end());
+        if (alleNormalen) z.nrm.insert(z.nrm.end(), m.nrm.begin(), m.nrm.end());
+        if (alleFarben) z.color.insert(z.color.end(), m.color.begin(), m.color.end());
+        for (uint32_t v = 0; v < m.numVerts; v++) {
+            for (uint32_t c = 0; c < m.numUV * 2; c++) z.uv[((size_t)(vBasis + v) * z.numUV) * 2 + c] = m.uv[((size_t)v * m.numUV) * 2 + c];
+            for (uint32_t k = 0; k < m.maxInf; k++) {
+                z.infBone[(size_t)(vBasis + v) * z.maxInf + k] = m.infBone[(size_t)v * m.maxInf + k];
+                z.infWeight[(size_t)(vBasis + v) * z.maxInf + k] = m.infWeight[(size_t)v * m.maxInf + k];
+            }
+        }
+        const uint32_t iBasis = (uint32_t)z.indices.size();
+        for (uint32_t ix : m.indices) z.indices.push_back(ix + vBasis);
+        for (const MeshSection& s : m.sections) {
+            MeshSection n = s;
+            n.baseIndex += iBasis;
+            n.baseVertex += vBasis;
+            n.material = (s.material >= 0 && (size_t)s.material < neuerSlot.size()) ? neuerSlot[s.material] : 0;
+            n.boneMap.clear();
+            z.sections.push_back(n);
+        }
+        vBasis += m.numVerts;
+    }
+    return z;
+}
+
+Vollstaendigkeit PruefeTeile(const std::vector<SkelMesh>& teile) {
+    Vollstaendigkeit v;
+    for (const SkelMesh& m : teile) {
+        // Kopf-Teilbaum dieses Teils: Knochen "head" und alle darunter
+        std::vector<char> kopf(m.skel.bones.size(), 0);
+        for (size_t i = 0; i < m.skel.bones.size(); i++) {
+            const Bone& b = m.skel.bones[i];
+            if (_stricmp(b.name.c_str(), "head") == 0) { kopf[i] = 1; v.hatKopfKnochen = true; }
+            else if (b.parent >= 0 && b.parent < (int)i && kopf[b.parent]) kopf[i] = 1;
+        }
+        for (uint32_t x = 0; x < m.numVerts; x++) {
+            uint8_t best = 0;
+            uint16_t bone = 0;
+            for (uint32_t k = 0; k < m.maxInf; k++)
+                if (m.infWeight[(size_t)x * m.maxInf + k] > best) { best = m.infWeight[(size_t)x * m.maxInf + k]; bone = m.infBone[(size_t)x * m.maxInf + k]; }
+            if (bone < kopf.size() && kopf[bone]) v.kopf++;
+            else v.koerper++;
+        }
+    }
+    // Koerper mindestens ein Achtel des Kopfes: ein Gesicht mit Halsansatz (Eno Cordova) ist keine Figur
+    v.ok = v.hatKopfKnochen ? (v.kopf >= 100 && v.koerper >= 500 && v.koerper * 8 >= v.kopf) : (v.kopf + v.koerper >= 300);
+    return v;
 }
 
 std::vector<M34> GlobalPose(const RefSkeleton& sk) {
