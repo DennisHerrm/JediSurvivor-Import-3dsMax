@@ -1,5 +1,6 @@
 // js_zen.cpp - Zen-Pakete (UE 4.26 IoStore)
 #include "js_zen.h"
+#include <windows.h>
 #include <algorithm>
 #include <cstring>
 #include <cstdio>
@@ -153,8 +154,27 @@ std::string Reader::fstr() {
 }
 
 // ---------------------------------------------------------------- Spiel
+int SpielImOrdner(const std::wstring& gameDir) {
+    if (gameDir.empty()) return 0;
+    const std::wstring paks = gameDir + L"\\SwGame\\Content\\Paks\\";
+    if (GetFileAttributesW((paks + L"global.utoc").c_str()) != INVALID_FILE_ATTRIBUTES) return 2;
+    if (GetFileAttributesW((paks + L"pakchunk0-WindowsNoEditor.pak").c_str()) != INVALID_FILE_ATTRIBUTES) return 1;
+    return 0;
+}
+
 bool Game::Open(const std::wstring& gameDir, std::string& err) {
     if (!ar_.Open(gameDir, err)) return false;
+    if (ar_.IstPak()) {
+        // Fallen Order: klassische Pakete, keine globalen Namen
+        spiel_ = 1;
+        for (auto& f : ar_.AllFiles()) {
+            size_t l = f.path.size();
+            if (l > 7 && (_stricmp(f.path.c_str() + l - 7, ".uasset") == 0 || _stricmp(f.path.c_str() + l - 5, ".umap") == 0))
+                idToFile_[PackageIdFromName(FileToPackageName(f.path))] = f.path;
+        }
+        return true;
+    }
+    spiel_ = 2;
     // globale Namen + Skriptobjekte aus global.utoc
     std::vector<uint8_t> nm, hs, meta; std::string e;
     if (!ar_.ReadChunk({ 0, 0, CT_LoaderGlobalNames }, nm, e) || !ar_.ReadChunk({ 0, 0, CT_LoaderGlobalNameHashes }, hs, e)) {
@@ -206,6 +226,7 @@ bool Game::LoadPackage(const std::string& fileOrName, Package& pk, std::string& 
         file = FileOfPackageId(PackageIdFromName(fileOrName));
         if (file.empty()) { err = "Paket nicht gefunden: " + fileOrName; return false; }
     }
+    if (spiel_ == 1) return LoadLegacyPackage(file, pk, err);
     int c; uint32_t e;
     if (!ar_.FindFile(file, c, e)) { err = "Datei nicht gefunden: " + file; return false; }
     pk = Package();
@@ -242,6 +263,12 @@ bool Game::LoadPackage(const std::string& fileOrName, Package& pk, std::string& 
         ex.className = dt == std::string::npos ? cn : cn.substr(dt + 1);
         if (ex.className.empty()) ex.className = "?";
     }
+    // Vorlage als Importnummer (fuer die Blueprint-Vererbung)
+    for (auto& ex : pk.exports) {
+        if (ex.tmpl == ~0ull || (ex.tmpl >> 62) != 2) continue;
+        for (size_t k = 0; k < pk.imports.size(); k++)
+            if (pk.imports[k] == ex.tmpl) { ex.tmplImport = (int)k; break; }
+    }
     // Klassen aus anderen Paketen (Blueprints, "BP_Harr_C") ueber die Schnellaufloesung benennen
     for (auto& ex : pk.exports) {
         if (ex.className != "?" || (ex.cls >> 62) != 2) continue;
@@ -271,7 +298,166 @@ bool Game::LoadPackage(const std::string& fileOrName, Package& pk, std::string& 
     return true;
 }
 
+// ---------------------------------------------------------------- klassische Pakete (Fallen Order, UE 4.21)
+// .uasset = FPackageFileSummary + Namen/Importe/Exporte, .uexp = Exportdaten. SerialOffset zaehlt so,
+// als stuende die .uexp direkt hinter der .uasset - also beide hintereinander in pk.data.
+bool Game::LoadLegacyPackage(const std::string& file, Package& pk, std::string& err) {
+    pk = Package();
+    pk.legacy = true;
+    pk.file = file;
+    pk.name = FileToPackageName(file);
+    pk.id = PackageIdFromName(pk.name);
+    if (!ar_.ReadFile(file, pk.data, err)) return false;
+    const auto& d = pk.data;
+    Reader r(d.data(), d.size());
+    if (r.u32() != 0x9E2A83C1u) { err = "kein UE-Paket"; return false; }
+    const int32_t legacyVer = r.i32();
+    if (legacyVer > -4 || legacyVer < -7) { err = "Paketversion " + std::to_string(legacyVer) + " nicht unterstuetzt"; return false; }
+    if (legacyVer != -4) r.i32();                  // LegacyUE3Version
+    r.i32(); r.i32();                              // FileVersionUE4, Licensee (0 = unversioniert)
+    const int32_t ncv = r.i32();
+    if (ncv < 0 || ncv > 1000) { err = "CustomVersions kaputt"; return false; }
+    r.skip((size_t)ncv * 20);
+    const int32_t totalHeader = r.i32();
+    r.fstr();                                      // FolderName
+    pk.flags = r.u32();
+    const int32_t nameCount = r.i32(), nameOff = r.i32();
+    r.i32(); r.i32();                              // GatherableTextData
+    const int32_t expCount = r.i32(), expOff = r.i32(), impCount = r.i32(), impOff = r.i32();
+    r.i32();                                       // DependsOffset
+    r.i32(); r.i32();                              // SoftPackageReferences
+    r.i32();                                       // SearchableNamesOffset
+    r.i32();                                       // ThumbnailTableOffset
+    r.skip(16);                                    // Guid
+    const int32_t ngen = r.i32();
+    if (ngen < 0 || ngen > 100000) { err = "Generations kaputt"; return false; }
+    r.skip((size_t)ngen * 8);
+    for (int k = 0; k < 2; k++) { r.skip(10); r.fstr(); }   // Engine-Versionen
+    r.u32();                                       // CompressionFlags
+    const int32_t ncc = r.i32();
+    if (ncc != 0) { err = "komprimiertes Paket (nicht unterstuetzt)"; return false; }
+    r.u32();                                       // PackageSource
+    const int32_t nadd = r.i32();
+    for (int32_t k = 0; k < nadd && !r.bad && k < 10000; k++) r.fstr();
+    r.i32();                                       // AssetRegistryDataOffset
+    pk.bulkStart = (uint64_t)r.i64();
+    if (r.bad || nameOff < 0 || nameCount < 0 || impOff < 0 || expOff < 0 || totalHeader < 0 ||
+        (size_t)totalHeader > d.size() || (size_t)impOff + (size_t)impCount * 28 > d.size() ||
+        (size_t)expOff + (size_t)expCount * 104 > d.size()) { err = "Paketkopf kaputt"; return false; }
+    // Namen: FString + 2 x uint16 Hash
+    Reader nr(d.data(), d.size());
+    nr.o = (size_t)nameOff;
+    pk.names.reserve((size_t)nameCount);
+    for (int32_t i = 0; i < nameCount && !nr.bad; i++) { pk.names.push_back(nr.fstr()); nr.skip(4); }
+    if (nr.bad) { err = "Namensliste kaputt"; return false; }
+    // Exportdaten aus der .uexp anhaengen
+    if (file.size() > 7 && _stricmp(file.c_str() + file.size() - 7, ".uasset") == 0) {
+        std::vector<uint8_t> uexp;
+        std::string e2;
+        if (ar_.ReadFile(file.substr(0, file.size() - 7) + ".uexp", uexp, e2)) pk.data.insert(pk.data.end(), uexp.begin(), uexp.end());
+    } else if (file.size() > 5 && _stricmp(file.c_str() + file.size() - 5, ".umap") == 0) {
+        std::vector<uint8_t> uexp;
+        std::string e2;
+        if (ar_.ReadFile(file.substr(0, file.size() - 5) + ".uexp", uexp, e2)) pk.data.insert(pk.data.end(), uexp.begin(), uexp.end());
+    }
+    Reader ir(pk.data.data(), pk.data.size(), &pk);
+    ir.o = (size_t)impOff;
+    pk.limports.resize((size_t)impCount);
+    for (auto& im : pk.limports) {
+        im.classPackage = ir.fname(); im.className = ir.fname();
+        im.outer = ir.i32(); im.objectName = ir.fname();
+    }
+    Reader er(pk.data.data(), pk.data.size(), &pk);
+    er.o = (size_t)expOff;
+    pk.exports.resize((size_t)expCount);
+    for (auto& ex : pk.exports) {
+        const size_t st = er.o;
+        ex.lClass = er.i32(); ex.lSuper = er.i32(); ex.lTmpl = er.i32(); ex.lOuter = er.i32();
+        ex.name = er.fname();
+        ex.flags = er.u32();
+        ex.serialSize = (uint64_t)er.i64();
+        ex.dataOffset = (uint64_t)er.i64();
+        er.o = st + 104;
+        if (ex.dataOffset + ex.serialSize > pk.data.size()) { ex.serialSize = 0; ex.dataOffset = 0; }
+        if (ex.lTmpl < 0 && -ex.lTmpl - 1 < impCount) ex.tmplImport = -ex.lTmpl - 1;
+    }
+    for (auto& ex : pk.exports) {
+        if (ex.lClass < 0 && -ex.lClass - 1 < impCount) ex.className = pk.limports[(size_t)(-ex.lClass - 1)].objectName;
+        else if (ex.lClass > 0 && ex.lClass - 1 < expCount) ex.className = pk.exports[(size_t)(ex.lClass - 1)].name;
+        else ex.className = "Class";
+    }
+    return true;
+}
+
+bool Game::ResolveLegacyImport(const Package& pk, int k, std::string& pkgName, std::string& objName, std::string& className) const {
+    if (k < 0 || k >= (int)pk.limports.size()) return false;
+    const LImport& im = pk.limports[(size_t)k];
+    className = im.className;
+    // Kette bis zum Paket: Objekt, Unterobjekt ...
+    std::vector<std::string> kette;
+    int i = k;
+    for (int t = 0; t < 16; t++) {
+        const LImport& x = pk.limports[(size_t)i];
+        if (x.outer >= 0) { pkgName = x.objectName; break; }
+        kette.push_back(x.objectName);
+        const int o = -x.outer - 1;
+        if (o < 0 || o >= (int)pk.limports.size()) return false;
+        i = o;
+    }
+    if (pkgName.empty()) return false;
+    if (kette.empty()) {   // das Paket selbst
+        const size_t sl = pkgName.find_last_of('/');
+        objName = sl == std::string::npos ? pkgName : pkgName.substr(sl + 1);
+        return true;
+    }
+    if (pkgName.rfind("/Script/", 0) == 0) {
+        objName = pkgName.substr(8) + "." + kette.front();
+        pkgName = "/Script";
+        return true;
+    }
+    objName = kette.back();
+    for (int j = (int)kette.size() - 2; j >= 0; j--) objName += (j == (int)kette.size() - 2 ? ":" : ".") + kette[(size_t)j];
+    return true;
+}
+
+std::string Game::PaketNachName(const std::string& nameKlein, const std::string& naheBei) {
+    std::lock_guard<std::mutex> sperre(blattMutex_);
+    if (blatt_.empty())
+        for (const auto& fr : ar_.AllFiles()) {
+            const std::string& p = fr.path;
+            if (p.size() < 8 || _stricmp(p.c_str() + p.size() - 7, ".uasset") != 0) continue;
+            const size_t sl = p.find_last_of('/');
+            const size_t a = sl == std::string::npos ? 0 : sl + 1;
+            blatt_.emplace(Lower(p.substr(a, p.size() - 7 - a)), p);
+        }
+    std::string beste;
+    size_t besteLaenge = 0;
+    const auto [von, bis] = blatt_.equal_range(nameKlein);
+    for (auto it = von; it != bis; ++it) {
+        std::string pn = it->second.substr(0, it->second.size() - 7);   // ohne .uasset
+        if (pn.rfind("SwGame/Content/", 0) == 0) pn = "/Game/" + pn.substr(15);
+        else if (pn.rfind("Engine/Content/", 0) == 0) pn = "/Engine/" + pn.substr(15);
+        else continue;
+        size_t n = 0;
+        while (n < pn.size() && n < naheBei.size() && tolower((unsigned char)pn[n]) == tolower((unsigned char)naheBei[n])) n++;
+        if (beste.empty() || n > besteLaenge) { beste = pn; besteLaenge = n; }
+    }
+    return beste;
+}
+
+bool Game::ReadBulk(const Package& pk, uint32_t flags, uint64_t off, uint64_t len, std::vector<uint8_t>& out, std::string& err) {
+    if (!pk.legacy) return ReadBulk(pk.id, (flags & 0x800) ? CT_OptionalBulkData : CT_BulkData, off, len, out, err);
+    // Fallen Order: eigene Datei neben dem Paket (.ubulk bzw. .uptnl). Der Versatz zaehlt ab dem
+    // Ende der Exportdaten (BulkDataStartOffset) - die erste Mip steht mit -BulkDataStartOffset drin.
+    off += pk.bulkStart;
+    std::string stamm = pk.file;
+    const size_t dot = stamm.find_last_of('.');
+    if (dot != std::string::npos) stamm = stamm.substr(0, dot);
+    return ar_.ReadFile(stamm + ((flags & 0x800) ? ".uptnl" : ".ubulk"), out, err, off, len) && out.size() == len;
+}
+
 bool Game::ResolveImport(const Package& pk, int importIdx, std::string& pkgName, std::string& objName, std::string& className, bool laden) {
+    if (pk.legacy) return ResolveLegacyImport(pk, importIdx, pkgName, objName, className);
     if (importIdx < 0 || importIdx >= (int)pk.imports.size()) return false;
     uint64_t v = pk.imports[importIdx];
     if (v == ~0ull) return false;

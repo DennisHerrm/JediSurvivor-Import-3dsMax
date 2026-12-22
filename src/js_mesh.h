@@ -13,8 +13,18 @@ struct Bone {
     float scale[3] = { 1, 1, 1 };
 };
 
+// Woher ein Knochen beim Abspielen seine Verschiebung nimmt (USkeleton BoneTree, TranslationRetargetingMode)
+enum Retarget : uint8_t {
+    RT_Animation = 0,      // aus dem Clip
+    RT_Skeleton,           // aus der Ruhelage der Figur
+    RT_AnimationScaled,    // aus dem Clip, Laenge auf die Figur umgerechnet
+    RT_AnimationRelative,  // aus dem Clip plus Unterschied Figur - Skelett (auch Drehung)
+    RT_RelativVerschiebung // nur intern: aufgeloester additiver Clip auf einem RT_Skeleton-Knochen
+};
+
 struct RefSkeleton {
     std::vector<Bone> bones;
+    std::vector<uint8_t> retarget;   // Retarget je Knochen, leer = alle RT_Animation (nur ReadSkeleton)
     int Find(const std::string& n) const;
 };
 bool ReadRefSkeleton(Reader& r, RefSkeleton& sk);
@@ -42,6 +52,7 @@ struct SkelMesh {
     std::vector<uint8_t> infWeight;         // maxInf je Vertex
     std::vector<uint32_t> indices;
     int lodCount = 0, lodUsed = 0;
+    int abgeschaltet = 0;                   // verworfene Sektionen mit bDisabled (Stoffsim-Hilfsnetze)
     // Am Socket befestigt (Waffe): Knochen der Figur + Lage relativ dazu (3x4, Spaltenvektoren, UE)
     bool hatAnhang = false;
     std::string anhangKnochen;

@@ -71,13 +71,9 @@ void LiesStufe(Game& g, const Package& pk, std::map<std::string, Komponente>& ko
     for (size_t i = 0; i < pk.exports.size(); i++) {
         const Export& ex = pk.exports[i];
         // Eltern: Vorlage des CDO "Default__X_C" ist das CDO des Eltern-Blueprints
-        if (ex.name.rfind("Default__", 0) == 0 && eltern.empty() && ex.tmpl != ~0ull && (ex.tmpl >> 62) == 2) {
-            for (size_t k = 0; k < pk.imports.size(); k++)
-                if (pk.imports[k] == ex.tmpl) {
-                    std::string pn, on, cn;
-                    if (g.ResolveImport(pk, (int)k, pn, on, cn, laden) && pn.rfind("/Game/", 0) == 0) eltern = pn;
-                    break;
-                }
+        if (ex.name.rfind("Default__", 0) == 0 && eltern.empty() && ex.tmplImport >= 0) {
+            std::string pn, on, cn;
+            if (g.ResolveImport(pk, ex.tmplImport, pn, on, cn, laden) && pn.rfind("/Game/", 0) == 0) eltern = pn;
         }
         if (!IstMeshKomponente(ex.className)) continue;
         Reader r(pk.data.data() + ex.dataOffset, (size_t)ex.serialSize, &pk);
@@ -119,13 +115,16 @@ bool Unerwuenscht(const std::string& name, const std::string& mesh) {
     const std::string n = Lower(name), m = Lower(mesh);
     if (n.rfind("node_", 0) == 0) return true;                       // zur Laufzeit angehaengt (Fernglas ...)
     if (n.find("ikrig") != std::string::npos || n.find("camera") != std::string::npos) return true;
+    // Fallen Order: Cals Kletterkrallen (BP_Hero "climbingClaws") zeigt das Spiel nur beim Klettern
+    // (SetClimbingClawsVisible), die Komponente selbst ist nicht als versteckt markiert.
+    if (n.find("climbingclaws") != std::string::npos) return true;
     if (m.find("/camera/") != std::string::npos || m.find("cam_rig") != std::string::npos) return true;
     return false;
 }
 
 } // namespace
 
-bool LiesCustomization(Game& g, const std::string& da, FigurTeil& t, bool laden) {
+bool LiesCustomization(Game& g, const std::string& da, FigurTeil& t, bool laden, std::vector<std::string>* slots, std::vector<std::string>* altTags) {
     Package pk;
     std::string e;
     if (!g.LoadPackage(da, pk, e) || pk.exports.empty()) return false;
@@ -147,7 +146,12 @@ bool LiesCustomization(Game& g, const std::string& da, FigurTeil& t, bool laden)
             if (c != std::string::npos) s = s.substr(c + 3);
             if (s.size() > 4 && s.compare(s.size() - 4, 4, "Slot") == 0) s = s.substr(0, s.size() - 4);
             if (t.slot.empty()) t.slot = s;
+            if (slots) slots->push_back(s);
         }
+    if (altTags)
+        if (const Prop* at = FindProp(ps, "AltMeshTags"))
+            for (const Prop& k : at->kids)
+                if (const Prop* n = k.Get("TagName")) altTags->push_back(n->str);
     // Erste Farbvariante: OverrideMaterials (Struct mit Slotnummer/-name und Material)
     if (const Prop* sw = FindProp(ps, "MaterialsSwatches"))
         if (!sw->kids.empty())

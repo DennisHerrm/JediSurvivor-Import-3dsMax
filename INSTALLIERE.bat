@@ -40,8 +40,8 @@ copy /Y "%~dp0scripts\JSMenu_2016_2024.ms" "%DEST%\Contents\Post-Start-Up_Script
 echo       %ZAHL% Max-Fassung(en) installiert, %GESPERRT% gesperrt, nach:
 echo       %DEST%
 echo.
-echo In 3ds Max (neu starten): Menue "Jedi Survivor Tool" -^> "Import Jedi Survivor" / "Jedi Survivor Animations"
-echo oder Datei -^> Importieren -^> eine .utoc bzw. JediSurvivor.exe des Spiels.
+echo In 3ds Max (neu starten): Menue "Jedi Tool" -^> "Import Jedi" / "Jedi Animations"
+echo oder Datei -^> Importieren -^> eine .utoc/.pak bzw. die .exe des Spiels (Fallen Order oder Survivor).
 REM  alte Installation im Benutzerordner entfernen - sonst laedt Max das Paket zweimal
 if exist "%ALT%" rmdir /s /q "%ALT%" >nul 2>&1
 if exist "%ALT%" echo       ACHTUNG: alte Kopie in %ALT% ist gesperrt ^(Max laeuft^) - nach dem Schliessen erneut ausfuehren

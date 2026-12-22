@@ -29,7 +29,7 @@ set "REDIST=%WURZEL%\installer\redist\vc_redist.x64.exe"
 for /f "usebackq delims=" %%v in (`powershell -NoProfile -Command "([xml](Get-Content -Raw '%WURZEL%\package\JSImport\PackageContents.xml')).ApplicationPackage.AppVersion"`) do set "VER=%%v"
 if not defined VER (echo FEHLER: Version nicht lesbar & exit /b 1)
 echo.
-echo  Jedi Survivor Import %VER% - Release bauen
+echo  Jedi Import %VER% - Release bauen
 echo  Quelle der Plugins: %QUELLE%
 echo.
 

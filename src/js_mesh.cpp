@@ -1,6 +1,7 @@
 // js_mesh.cpp - SkeletalMesh (UE 4.26 cooked, Jedi Survivor)
 #include "js_mesh.h"
 #include "js_bp.h"
+#include <algorithm>
 #include <cstdio>
 #include <cmath>
 #include <cstdarg>
@@ -58,20 +59,34 @@ float Half(uint16_t h) {
     return s ? -v : v;
 }
 
-// Gestreamte LOD-Daten (SerializeStreamedData)
-bool StreamedData(Reader& r, SkelMesh& m, bool hasColors, Tr& tr) {
-    uint16_t sf = r.u16();
-    tr("  StripFlags %04x @%zx", sf, r.o);
-    // Indexpuffer
+// Indexpuffer (FMultiSizeIndexContainer)
+bool Indizes(Reader& r, SkelMesh& m, Tr& tr) {
     uint8_t its = r.u8();
     std::vector<uint8_t> raw; uint32_t es, cnt;
     if (!BulkArray(r, raw, es, cnt)) return false;
     tr("  Indizes: typ %u, elem %u x %u -> @%zx", its, es, cnt, r.o);
+    if (es != 2 && es != 4) return false;
     m.indices.resize(cnt);
     for (uint32_t i = 0; i < cnt; i++) {
         if (es == 2) { uint16_t v; memcpy(&v, &raw[i * 2], 2); m.indices[i] = v; }
         else memcpy(&m.indices[i], &raw[i * 4], 4);
     }
+    return true;
+}
+
+bool VertexDaten(Reader& r, SkelMesh& m, bool hasColors, Tr& tr, bool alt);
+
+// Gestreamte LOD-Daten (SerializeStreamedData)
+bool StreamedData(Reader& r, SkelMesh& m, bool hasColors, Tr& tr) {
+    uint16_t sf = r.u16();
+    tr("  StripFlags %04x @%zx", sf, r.o);
+    if (!Indizes(r, m, tr)) return false;
+    return VertexDaten(r, m, hasColors, tr, false);
+}
+
+// Positionen, Normalen/UVs, Skin-Gewichte, Farben. alt = Fallen Order (UE 4.21)
+bool VertexDaten(Reader& r, SkelMesh& m, bool hasColors, Tr& tr, bool alt) {
+    std::vector<uint8_t> raw; uint32_t es, cnt;
     // Positionen
     uint32_t stride = r.u32(), nv = r.u32();
     if (!BulkArray(r, raw, es, cnt)) return false;
@@ -118,6 +133,33 @@ bool StreamedData(Reader& r, SkelMesh& m, bool hasColors, Tr& tr) {
             m.uv[(v * numUV) * 2 + k] = f;
         }
     // Skin-Gewichte
+    if (alt) {
+        // UE 4.21: StripFlags, bExtraBoneInfluences, NumVertices, Bulk {4 bzw. 8 Knochen-Bytes, dann ebenso viele Gewichte}
+        uint16_t sfa = r.u16();
+        const bool extra = r.b32();
+        const uint32_t nva = r.u32();
+        if (!BulkArray(r, raw, es, cnt)) return false;
+        tr("  Skin (4.21): strip %04x, extra %d, verts %u, elem %u x %u -> @%zx", sfa, extra, nva, es, cnt, r.o);
+        const uint32_t inf = extra ? 8 : 4;
+        if (nva != m.numVerts || raw.size() < (size_t)m.numVerts * inf * 2) return false;
+        m.maxInf = inf;
+        m.infBone.assign((size_t)m.numVerts * inf, 0);
+        m.infWeight.assign((size_t)m.numVerts * inf, 0);
+        for (uint32_t v = 0; v < m.numVerts; v++)
+            for (uint32_t k = 0; k < inf; k++) {
+                m.infBone[v * inf + k] = raw[(size_t)v * inf * 2 + k];
+                m.infWeight[v * inf + k] = raw[(size_t)v * inf * 2 + inf + k];
+            }
+        if (hasColors) {
+            uint16_t sf4 = r.u16(); uint32_t cs = r.u32(), cn = r.u32();
+            if (cn > 0) {
+                if (!BulkArray(r, raw, es, cnt)) return false;
+                if (es == 4 && cnt == m.numVerts) { m.color.resize(cnt); memcpy(m.color.data(), raw.data(), raw.size()); }
+            }
+            tr("  Farben: strip %04x stride %u n %u -> @%zx", sf4, cs, cn, r.o);
+        }
+        return !r.bad;
+    }
     uint16_t sf3 = r.u16();
     bool variable = r.b32();
     uint32_t maxInf = r.u32(), numBones = r.u32(), nv3 = r.u32();
@@ -200,6 +242,16 @@ bool ReadSkeleton(Game& g, const std::string& fileOrName, RefSkeleton& sk, std::
     if (!ReadProps(r, ps)) { err = "Skeleton-Eigenschaften kaputt"; return false; }
     if (r.b32()) r.skip(16);
     if (!ReadRefSkeleton(r, sk)) { err = "RefSkeleton kaputt"; return false; }
+    sk.retarget.assign(sk.bones.size(), RT_Animation);
+    if (const Prop* bt = FindProp(ps, "BoneTree"))
+        for (size_t i = 0; i < bt->kids.size() && i < sk.bones.size(); i++) {
+            const Prop* q = bt->kids[i].Get("TranslationRetargetingMode");
+            if (!q) continue;
+            const std::string art = q->str.substr(q->str.find_last_of(':') + 1);
+            if (art == "Skeleton") sk.retarget[i] = RT_Skeleton;
+            else if (art == "AnimationScaled") sk.retarget[i] = RT_AnimationScaled;
+            else if (art == "AnimationRelative") sk.retarget[i] = RT_AnimationRelative;
+        }
     return true;
 }
 
@@ -230,7 +282,7 @@ bool ReadSkeletalMesh(Game& g, const std::string& file, SkelMesh& m, std::string
     for (int32_t i = 0; i < nmat; i++) {
         int32_t mi = r.i32();
         std::string slot = r.fname();
-        if (r.b32()) r.fname();       // ImportedMaterialSlotName
+        if (!pk.legacy && r.b32()) r.fname();   // ImportedMaterialSlotName (Fallen Order: ohne den Schalter)
         r.skip(24);                   // UVChannelData
         std::string path = g.IndexToPath(pk, mi, laden);
         size_t dot = path.find('.');
@@ -247,6 +299,58 @@ bool ReadSkeletalMesh(Game& g, const std::string& file, SkelMesh& m, std::string
     tr("%d LODs @%zx", nlod, r.o);
     if (nlod <= 0 || nlod > 16) { err = "LOD-Anzahl kaputt"; return false; }
 
+    if (pk.legacy) {
+        // Fallen Order (UE 4.21): LOD0 vollstaendig im Export, kein Streaming-Kopf
+        uint16_t sf = r.u16();
+        int32_t nsec = r.i32();
+        tr("LOD0 (4.21): strip %04x, %d Sektionen @%zx", sf, nsec, r.o);
+        if (nsec < 0 || nsec > 1000) { err = "Sektionsanzahl kaputt"; return false; }
+        for (int32_t i = 0; i < nsec; i++) {
+            MeshSection s;
+            size_t st = r.o;
+            uint16_t ssf = r.u16();
+            s.material = r.u16();
+            s.baseIndex = r.u32();
+            s.numTris = r.u32();
+            bool recomp = r.b32();
+            bool shadow = r.b32();
+            s.baseVertex = r.u32();
+            int32_t ncm = r.i32();
+            if (ncm < 0 || !r.ok((size_t)ncm * 64)) { err = "ClothMapping kaputt"; return false; }
+            r.skip((size_t)ncm * 64);
+            int32_t nbm = r.i32();
+            if (nbm < 0 || nbm > 65535 || !r.ok((size_t)nbm * 2)) { err = "BoneMap kaputt"; return false; }
+            s.boneMap.resize(nbm);
+            for (auto& b : s.boneMap) b = r.u16();
+            s.numVerts = r.u32();
+            uint32_t maxInf = r.u32();
+            int16_t clothIdx = (int16_t)r.u16();
+            r.skip(20);                  // ClothingData
+            size_t dupAt = r.o;
+            if (!(ssf & 0x100)) {
+                int32_t nd = r.i32();
+                if (nd < 0 || !r.ok((size_t)nd * 4)) { err = "DuplicatedVertices kaputt"; return false; }
+                r.skip((size_t)nd * 4);
+                int32_t ni = r.i32();
+                if (ni < 0 || !r.ok((size_t)ni * 8)) { err = "DuplicatedVertices kaputt"; return false; }
+                r.skip((size_t)ni * 8);
+            }
+            s.disabled = r.b32();
+            tr("  Sektion %d @%zx: strip %04x mat %d base %u tris %u recomp %d shadow %d bv %u cloth %d bones %d verts %u maxInf %u clothIdx %d dup@%zx disabled %d -> @%zx",
+               i, st, ssf, s.material, s.baseIndex, s.numTris, recomp, shadow, s.baseVertex, ncm, nbm, s.numVerts, maxInf, clothIdx, dupAt, s.disabled, r.o);
+            if (r.bad) { err = "Sektion kaputt"; return false; }
+            m.sections.push_back(std::move(s));
+        }
+        if (!Indizes(r, m, tr)) { err = "Indexpuffer kaputt"; return false; }
+        int32_t nact = r.i32();
+        if (nact < 0 || !r.ok((size_t)nact * 2)) { err = "ActiveBones kaputt"; return false; }
+        r.skip((size_t)nact * 2);
+        int32_t nreq = r.i32();
+        if (nreq < 0 || !r.ok((size_t)nreq * 2)) { err = "RequiredBones kaputt"; return false; }
+        r.skip((size_t)nreq * 2);
+        tr("%d ActiveBones, %d RequiredBones -> @%zx", nact, nreq, r.o);
+        if (!VertexDaten(r, m, hasColors, tr, true)) { err = "LOD0-Daten kaputt"; return false; }
+    } else {
     // LOD 0
     uint16_t sf = r.u16();
     bool cookedOut = r.b32(), inlined = r.b32();
@@ -316,6 +420,7 @@ bool ReadSkeletalMesh(Game& g, const std::string& file, SkelMesh& m, std::string
         if (!StreamedData(br, m, hasColors, tr)) { err = "LOD0-Bulkdaten kaputt"; return false; }
         tr("Bulk gelesen bis @%zx von %zu", br.o, bulk.size());
     }
+    }   // Survivor
     // Einflussknochen von Sektions-BoneMap auf Skelett umrechnen
     for (auto& s : m.sections) {
         for (uint32_t v = s.baseVertex; v < s.baseVertex + s.numVerts && v < m.numVerts; v++)
@@ -324,6 +429,13 @@ bool ReadSkeletalMesh(Game& g, const std::string& file, SkelMesh& m, std::string
                 b = b < s.boneMap.size() ? s.boneMap[b] : 0;
             }
     }
+    // Abgeschaltete Sektionen (bDisabled) zeichnet UE nie - meist Stoffsimulations-Hilfsnetze
+    // ("M_skirt_cloth_sim" bei FO-Vader), die sonst weiss durch den Rock stechen.
+    const size_t vorher = m.sections.size();
+    m.sections.erase(std::remove_if(m.sections.begin(), m.sections.end(),
+                                    [](const MeshSection& s) { return s.disabled; }), m.sections.end());
+    m.abgeschaltet = static_cast<int>(vorher - m.sections.size());
+    if (m.abgeschaltet) tr("%d abgeschaltete Sektion(en) verworfen", m.abgeschaltet);
     m.lodUsed = 0;
     return true;
 }

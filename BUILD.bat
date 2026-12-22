@@ -1,6 +1,6 @@
 @echo off
 REM ================================================================
-REM  BUILD.bat - Jedi Survivor Import bauen und installieren.
+REM  BUILD.bat - Jedi Import bauen und installieren.
 REM    BUILD.bat          alle Jahrgaenge 2016-2027 mit installiertem SDK
 REM    BUILD.bat 2026     nur diesen
 REM  Protokoll: BUILD.log
@@ -19,7 +19,7 @@ set "OHNEPAUSE=%JS_KEIN_PAUSE%"
 echo BUILD.bat  %DATE% %TIME%> "%LOG%"
 echo.
 echo ================================================================
-echo   Jedi Survivor Import - bauen und installieren
+echo   Jedi Import - bauen und installieren
 echo ================================================================
 
 where cmake >nul 2>&1

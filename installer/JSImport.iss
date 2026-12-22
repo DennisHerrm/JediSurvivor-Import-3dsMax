@@ -18,7 +18,7 @@
 ; ============================================================================
 
 #ifndef AppVer
-  #define AppVer "0.1.0"
+  #define AppVer "0.2.0"
 #endif
 #ifndef PaketDir
   #define PaketDir "..\dist\paket\JSImport"
@@ -30,18 +30,18 @@
 ; AppId = UpgradeCode aus PackageContents.xml - bleibt fuer immer gleich,
 ; damit jede neue Fassung die alte ersetzt statt daneben zu liegen.
 AppId={{B09CE0F6-3BB2-4CC5-8AE7-FD509F5009FF}
-AppName=Jedi Survivor Import for 3ds Max
+AppName=Jedi Import (Fallen Order + Survivor) for 3ds Max
 AppVersion={#AppVer}
-AppVerName=Jedi Survivor Import {#AppVer} for 3ds Max
+AppVerName=Jedi Import {#AppVer} for 3ds Max
 AppPublisher=DH
 AppPublisherURL=https://github.com/DennisHerrm/JediSurvivor-Import-3dsMax
 AppSupportURL=https://github.com/DennisHerrm/JediSurvivor-Import-3dsMax/issues
 VersionInfoVersion={#AppVer}.0
 VersionInfoProductVersion={#AppVer}.0
-VersionInfoDescription=Jedi Survivor Import for 3ds Max - Setup
+VersionInfoDescription=Jedi Import (Fallen Order + Survivor) for 3ds Max - Setup
 VersionInfoCompany=DH
 VersionInfoCopyright=DH
-VersionInfoProductName=Jedi Survivor Import for 3ds Max
+VersionInfoProductName=Jedi Import for 3ds Max
 DefaultDirName={autoappdata}\Autodesk\ApplicationPlugins\JSImport
 DisableDirPage=yes
 DisableProgramGroupPage=yes
@@ -57,7 +57,7 @@ OutputBaseFilename=JSImport-{#AppVer}-Setup
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayName=Jedi Survivor Import {#AppVer} (3ds Max)
+UninstallDisplayName=Jedi Import {#AppVer} - Fallen Order + Survivor (3ds Max)
 UninstallDisplayIcon={sys}\shell32.dll,-16770
 CloseApplications=no
 SetupLogging=yes
@@ -76,8 +76,8 @@ de.LaufzeitInstallieren=Visual C++-Laufzeit von Microsoft wird installiert ...
 en.LaufzeitInstallieren=Installing the Microsoft Visual C++ runtime ...
 de.LaufzeitFehlt=Die Visual C++-Laufzeit (2015-2022, Version 14.{#LaufzeitMinor} oder neuer) fehlt auf diesem PC. Ohne sie kann 3ds Max das Plugin nicht laden.%n%nBei einer Installation nur für diesen Benutzer darf das Setup sie nicht installieren. Bitte einmal von Microsoft installieren:%nhttps://aka.ms/vc14/vc_redist.x64.exe
 en.LaufzeitFehlt=The Visual C++ runtime (2015-2022, version 14.{#LaufzeitMinor} or newer) is missing on this PC. Without it 3ds Max cannot load the plugin.%n%nA per-user installation is not allowed to install it. Please install it once from Microsoft:%nhttps://aka.ms/vc14/vc_redist.x64.exe
-de.Fertig=Starte 3ds Max neu. Das Menü „Jedi Survivor Tool“ mit „Import Jedi Survivor“ und „Jedi Survivor Animations“ ist dann da.
-en.Fertig=Restart 3ds Max. The "Jedi Survivor Tool" menu with "Import Jedi Survivor" and "Jedi Survivor Animations" will be there.
+de.Fertig=Starte 3ds Max neu. Das Menü „Jedi Tool“ mit „Import Jedi“ und „Jedi Animations“ ist dann da (oben im Fenster: Fallen Order / Survivor).
+en.Fertig=Restart 3ds Max. The "Jedi Tool" menu with "Import Jedi" and "Jedi Animations" will be there (switch Fallen Order / Survivor at the top of the window).
 
 [InstallDelete]
 ; Reste einer aelteren Fassung muessen weg - Max laedt jede .dlu im Paket.

@@ -1,5 +1,5 @@
 // ============================================================
-//  Jedi Survivor Import - der Max-Teil: Skelett, Meshes, Skin,
+//  Jedi Import (Fallen Order + Survivor) - der Max-Teil: Skelett, Meshes, Skin,
 //  Materialien, Animation.
 //
 //  Raum: UE rechnet linkshaendig, Z oben, in cm, mit Spaltenvektoren
@@ -20,6 +20,7 @@
 // ============================================================
 #include "jsimport.h"
 #include "js_tex.h"
+#include "js_misch.h"
 
 #include <MeshNormalSpec.h>
 #include <iskin.h>
@@ -104,7 +105,7 @@ void SchreibeEinstellung(const std::wstring& schluessel, const std::wstring& wer
     m[schluessel] = wert;
     FILE* f = _wfopen((Ablage() + L"\\einstellungen.txt").c_str(), L"wb");
     if (f == nullptr) return;
-    std::fputs("# Jedi Survivor Import - Einstellungen\r\n", f);
+    std::fputs("# Jedi Import (Fallen Order + Survivor) - Einstellungen\r\n", f);
     for (const auto& kv : m) {
         const std::string z = Utf8(kv.first) + "=" + Utf8(kv.second) + "\r\n";
         std::fwrite(z.data(), 1, z.size(), f);
@@ -118,7 +119,7 @@ void LogNeu(const char* titel) {
     if (g_log != nullptr) {
         SYSTEMTIME st;
         GetLocalTime(&st);
-        std::fprintf(g_log, "Jedi Survivor Import %ls  %04d-%02d-%02d %02d:%02d:%02d  Max %d\r\n%s\r\n", JSIMPORT_VERSION_STR, st.wYear,
+        std::fprintf(g_log, "Jedi Import %ls  %04d-%02d-%02d %02d:%02d:%02d  Max %d\r\n%s\r\n", JSIMPORT_VERSION_STR, st.wYear,
                      st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, MAX_RELEASE, titel);
         std::fflush(g_log);
     }
@@ -143,12 +144,35 @@ void Log(const char* format, ...) {
 }
 
 // ------------------------------------------------------------
-//  Spielordner und Spiel
+//  Spielordner und Spiel (Fallen Order = 1, Survivor = 2)
+//
+//  Wie beim TFU Import: oben im Fenster umschalten, je Spiel ein
+//  gemerkter Ordner ("SpielordnerFO" / "Spielordner" wie bisher),
+//  ein eigener Katalog-Cache und ein eigener Texturordner (beide
+//  Spiele nennen ihre Dateien /Game/...). Beide duerfen zugleich
+//  offen sein.
 // ------------------------------------------------------------
-bool IstSpielordner(const std::wstring& o) {
-    if (o.empty()) return false;
-    const DWORD a = GetFileAttributesW((o + L"\\SwGame\\Content\\Paks\\global.utoc").c_str());
-    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+int SpielVonOrdner(const std::wstring& o) { return js::SpielImOrdner(o); }
+
+bool IstSpielordner(const std::wstring& o, int spiel) {
+    const int s = SpielVonOrdner(o);
+    return s != 0 && (spiel == 0 || s == spiel);
+}
+
+std::wstring SpielordnerSchluessel(int spiel) { return spiel == 1 ? L"SpielordnerFO" : L"Spielordner"; }
+
+int AktivesSpiel() { return LiesEinstellung(L"Spiel") == L"1" ? 1 : 2; }
+
+void SetzeAktivesSpiel(int spiel) { SchreibeEinstellung(L"Spiel", spiel == 1 ? L"1" : L"2"); }
+
+const wchar_t* SpielName(int spiel) { return spiel == 1 ? L"Star Wars Jedi: Fallen Order" : L"Star Wars Jedi: Survivor"; }
+
+const wchar_t* SpielKurz(int spiel) { return spiel == 1 ? L"Fallen Order" : L"Survivor"; }
+
+std::wstring TexturAblage(int spiel) {
+    const std::wstring o = Ablage() + (spiel == 1 ? L"\\textures_fo" : L"\\textures");
+    CreateDirectoryW(o.c_str(), nullptr);
+    return o;
 }
 
 namespace {
@@ -162,15 +186,25 @@ std::wstring Registrywert(HKEY wurzel, const wchar_t* schluessel, const wchar_t*
 }
 }
 
-std::wstring SucheSpiel() {
-    // EA App: HKLM\SOFTWARE\Respawn\Jedi Survivor "Install Dir"
-    for (const wchar_t* k : { L"SOFTWARE\\Respawn\\Jedi Survivor", L"SOFTWARE\\WOW6432Node\\Respawn\\Jedi Survivor" }) {
-        const std::wstring o = Registrywert(HKEY_LOCAL_MACHINE, k, L"Install Dir");
-        if (IstSpielordner(o)) return o;
+std::wstring SucheSpiel(int spiel) {
+    const bool fo = spiel == 1;
+    // EA App: HKLM\SOFTWARE\Respawn\Jedi Survivor bzw. \Jedi Fallen Order, Wert "Install Dir"
+    const std::wstring reg = fo ? L"Jedi Fallen Order" : L"Jedi Survivor";
+    for (const std::wstring k : { L"SOFTWARE\\Respawn\\" + reg, L"SOFTWARE\\WOW6432Node\\Respawn\\" + reg }) {
+        const std::wstring o = Registrywert(HKEY_LOCAL_MACHINE, k.c_str(), L"Install Dir");
+        if (IstSpielordner(o, spiel)) return o;
     }
-    for (const wchar_t* o : { L"C:\\Program Files\\EA Games\\Jedi Survivor", L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\Jedi Survivor",
-                              L"C:\\Program Files\\Epic Games\\JediSurvivor" })
-        if (IstSpielordner(o)) return o;
+    const std::vector<std::wstring> feste = fo
+        ? std::vector<std::wstring>{ L"C:\\Program Files\\EA Games\\Jedi Fallen Order",
+                                     L"C:\\Program Files (x86)\\Origin Games\\Jedi Fallen Order",
+                                     L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\Jedi Fallen Order",
+                                     L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\Star Wars Jedi Fallen Order",
+                                     L"C:\\Program Files\\Epic Games\\JediFallenOrder" }
+        : std::vector<std::wstring>{ L"C:\\Program Files\\EA Games\\Jedi Survivor",
+                                     L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\Jedi Survivor",
+                                     L"C:\\Program Files\\Epic Games\\JediSurvivor" };
+    for (const std::wstring& o : feste)
+        if (IstSpielordner(o, spiel)) return o;
     // Steam-Bibliotheken
     const std::wstring steam = Registrywert(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath");
     if (!steam.empty()) {
@@ -190,8 +224,11 @@ std::wstring SucheSpiel() {
                     if (pfad[i] == '\\' && i + 1 < pfad.size() && pfad[i + 1] == '\\') ++i;
                     sauber += pfad[i];
                 }
-                const std::wstring kand = Breit(sauber) + L"\\steamapps\\common\\Jedi Survivor";
-                if (IstSpielordner(kand)) return kand;
+                for (const wchar_t* name : fo ? std::vector<const wchar_t*>{ L"Jedi Fallen Order", L"Star Wars Jedi Fallen Order" }
+                                              : std::vector<const wchar_t*>{ L"Jedi Survivor" }) {
+                    const std::wstring kand = Breit(sauber) + L"\\steamapps\\common\\" + name;
+                    if (IstSpielordner(kand, spiel)) return kand;
+                }
                 p = e + 1;
             }
         }
@@ -200,26 +237,50 @@ std::wstring SucheSpiel() {
 }
 
 bool Spiel(const std::wstring& ordner, js::Game*& game, const js::Katalog*& katalog, std::string& fehler) {
-    static std::unique_ptr<js::Game> g;
-    static std::unique_ptr<js::Katalog> k;
-    static std::wstring geladen;
+    // Je Spiel ein Satz (Fallen Order und Survivor duerfen beide offen sein).
+    struct Geladen {
+        std::unique_ptr<js::Game> g;
+        std::unique_ptr<js::Katalog> k;
+        std::wstring ordner;
+    };
+    static Geladen satz[2];
     std::wstring o = ordner;
-    if (o.empty()) o = LiesEinstellung(L"Spielordner");
-    if (o.empty()) o = SucheSpiel();
-    if (!g || _wcsicmp(o.c_str(), geladen.c_str()) != 0) {
-        if (!IstSpielordner(o)) { fehler = "not a Jedi: Survivor folder (SwGame\\Content\\Paks\\global.utoc missing)"; return false; }
-        auto ng = std::make_unique<js::Game>();
-        auto nk = std::make_unique<js::Katalog>();
-        if (!ng->Open(o, fehler)) return false;
-        if (!nk->Baue(*ng, Ablage() + L"\\katalog.txt", fehler)) return false;
-        g = std::move(ng);
-        k = std::move(nk);
-        geladen = o;
-        SchreibeEinstellung(L"Spielordner", o);
+    if (o.empty()) o = LiesEinstellung(SpielordnerSchluessel(AktivesSpiel()));
+    if (o.empty()) o = SucheSpiel(AktivesSpiel());
+    for (Geladen& s : satz) {
+        if (s.g && _wcsicmp(o.c_str(), s.ordner.c_str()) == 0) {
+            game = s.g.get();
+            katalog = s.k.get();
+            return true;
+        }
     }
-    game = g.get();
-    katalog = k.get();
+    const int nr = SpielVonOrdner(o);
+    if (nr == 0) {
+        fehler = "not a game folder of Jedi: Fallen Order or Jedi: Survivor (SwGame\\Content\\Paks with the game's packs missing)";
+        return false;
+    }
+    auto ng = std::make_unique<js::Game>();
+    auto nk = std::make_unique<js::Katalog>();
+    if (!ng->Open(o, fehler)) return false;
+    if (!nk->Baue(*ng, Ablage() + (nr == 1 ? L"\\katalog_fo.txt" : L"\\katalog.txt"), fehler)) return false;
+    Geladen& s = satz[nr == 1 ? 0 : 1];
+    s.g = std::move(ng);
+    s.k = std::move(nk);
+    s.ordner = o;
+    SchreibeEinstellung(SpielordnerSchluessel(nr), o);
+    game = s.g.get();
+    katalog = s.k.get();
     return true;
+}
+
+bool SpielNr(int spiel, js::Game*& game, const js::Katalog*& katalog, std::string& fehler) {
+    std::wstring o = LiesEinstellung(SpielordnerSchluessel(spiel));
+    if (!IstSpielordner(o, spiel)) o = SucheSpiel(spiel);
+    if (o.empty()) {
+        fehler = spiel == 1 ? "no folder for Jedi: Fallen Order yet" : "no folder for Jedi: Survivor yet";
+        return false;
+    }
+    return Spiel(o, game, katalog, fehler);
 }
 
 namespace {
@@ -340,7 +401,7 @@ std::vector<std::string> Trenne(const std::string& s) {
 //  Skelett
 // ------------------------------------------------------------
 std::vector<INode*> BaueSkelett(Interface* ip, const js::Figur& f, float mass, const std::string& id, const std::string& figurName,
-                                 const std::string& eigen) {
+                                 const std::string& eigen, int spiel) {
     const size_t n = f.skel.bones.size();
     std::vector<INode*> knoten(n, nullptr);
     std::vector<Matrix3> welt(n);
@@ -387,6 +448,7 @@ std::vector<INode*> BaueSkelett(Interface* ip, const js::Figur& f, float mass, c
         node->SetUserPropString(MSTR(_T("js_figur")), M(figurName));
         node->SetUserPropString(MSTR(_T("js_skel")), M(skelette));
         node->SetUserPropString(MSTR(_T("js_eigen")), M(eigen));
+        node->SetUserPropInt(MSTR(_T("js_spiel")), spiel);   // 1 Fallen Order, 2 Survivor (fehlt = Survivor)
     }
     return knoten;
 }
@@ -579,6 +641,10 @@ Mtl* BaueMaterial(Interface* ip, const std::string& name, const js::TexturSatz& 
     }
     if (!ts.farbe.empty()) {
         if (BitmapTex* bt = Bitmap(ts.farbe, false)) {
+            // Undurchsichtige Materialien nutzen den Alphakanal der Farbtextur im Spiel fuer anderes
+            // (Masken). Das Standardmaterial mischt sonst dort, wo Alpha klein ist, seine graue
+            // Grundfarbe ein - der FO-Inquisitor wurde dadurch weiss.
+            if (!ts.alpha) bt->SetAlphaSource(ALPHA_NONE);
             const int k = static_cast<int>(m->StdIDToChannel(ID_DI));
             m->SetSubTexmap(k, bt);
             m->EnableMap(k, TRUE);
@@ -705,7 +771,7 @@ bool ImportiereFigur(js::Game& g, const std::vector<js::FigurTeil>& teileIn, con
     std::vector<std::string> teilPfade;
     for (const auto& t : teileIn) teilPfade.push_back(t.mesh);
     const std::string eigen = Verbinde(js::EigeneSchluessel(o.blueprint, teilPfade, name));
-    std::vector<INode*> knoten = BaueSkelett(ip, f, mass, id, figurName, eigen);
+    std::vector<INode*> knoten = BaueSkelett(ip, f, mass, id, figurName, eigen, g.Spiel());
     Log("[%s s] Skelett", uhr().c_str());
     size_t bones = 0;
     for (INode* n : knoten) if (n) ++bones;
@@ -718,17 +784,17 @@ bool ImportiereFigur(js::Game& g, const std::vector<js::FigurTeil>& teileIn, con
         Log("[%s s] Mesh %s", uhr().c_str(), m.name.c_str());
         if (meshKnoten[i] == nullptr) continue;
         verts += m.numVerts;
-        tris += m.indices.size() / 3;
+        for (const auto& s : m.sections) tris += s.numTris;   // ohne verworfene abgeschaltete Sektionen
         meshKnoten[i]->SetUserPropString(MSTR(_T("js_id")), M(id));
         meshKnoten[i]->SetUserPropString(MSTR(_T("js_mesh")), M(m.packageName));
+        meshKnoten[i]->SetUserPropInt(MSTR(_T("js_spiel")), g.Spiel());
         if (o.skin && BaueSkin(ip, meshKnoten[i], m, knoten, gewichtet)) ++geskinnt;
         Log("[%s s] Skin %s", uhr().c_str(), m.name.c_str());
     }
 
     // Materialien: je Teil ein Multi/Sub mit einem Standardmaterial je Slot
     size_t materialien = 0, texturen = 0;
-    const std::wstring cache = Ablage() + L"\\textures";
-    CreateDirectoryW(cache.c_str(), nullptr);
+    const std::wstring cache = TexturAblage(g.Spiel());   // je Spiel eigener Ordner (beide heissen /Game/...)
     std::map<std::string, Mtl*> fertig;
     int slot = 0;
     for (size_t i = 0; i < f.teile.size(); ++i) {
@@ -846,27 +912,41 @@ std::vector<const js::AnimTrack*> SpurenJeKnochen(const js::AnimClip& c, const Z
     return aus;
 }
 
-bool PasstClip(const js::AnimClip& c, size_t passend) {
+bool PasstClip(const js::AnimClip& c, const ZielSkelett& z, size_t passend) {
+    // Clip fuer ein Skelett der Figur passt immer - auch wenn er Spuren fuer Teile hat, die hier fehlen
+    // (Dagans additive Clips: 900 Spuren samt Gesicht, 248 davon in der Figur).
+    if (passend > 0)
+        for (const std::string& s : z.skelette) if (js::Lower(s) == js::Lower(c.skeletonPath)) return true;
     size_t mitName = 0;
     for (const js::AnimTrack& s : c.tracks) if (!s.bone.empty()) ++mitName;
     return passend > 0 && passend * 2 >= mitName;
 }
 
 // Lokale Lage (Max) bei Frame k
-Matrix3 LokalBei(const Bein& b, const js::AnimTrack* s, const js::AnimClip& c, int k, bool wurzelBewegung, float mass) {
+Matrix3 LokalBei(const Bein& b, const js::AnimTrack* s, int k, bool wurzelBewegung, float mass) {
     if (s == nullptr || (b.istWurzel && !wurzelBewegung)) return b.ruhe;
     const js::M34 l = js::M34::From(&s->rot[static_cast<size_t>(k) * 4], &s->pos[static_cast<size_t>(k) * 3], &s->scl[static_cast<size_t>(k) * 3]);
     Matrix3 m = ZuMax(l, mass);
-    if (!c.additive.empty()) {
-        // UE: Drehung = Delta * Basis, Verschiebung addiert (Basis = Ruhelage)
-        Matrix3 r = b.ruhe;
-        const Point3 t = r.GetRow(3) + m.GetRow(3);
-        r.SetRow(3, Point3(0, 0, 0));
-        Matrix3 d = m;
-        d.SetRow(3, Point3(0, 0, 0));
-        m = r * d;
-        m.SetRow(3, t);
+    if (s->retarget == js::RT_Animation || b.istWurzel) return m;
+    // Knochenlaengen der Figur statt der des Clips, Formeln wie FAnimationRuntime::RetargetBoneTransform
+    const Point3 figur = b.ruhe.GetRow(3);
+    if (s->retarget == js::RT_Skeleton) { m.SetRow(3, figur); return m; }
+    const Matrix3 bezug = ZuMax(js::M34::From(s->bezug.rot, s->bezug.pos, s->bezug.scale), mass);
+    const Point3 t = m.GetRow(3), q = bezug.GetRow(3);
+    if (s->retarget == js::RT_AnimationScaled) {
+        const float lq = Length(q);
+        m.SetRow(3, lq > 1e-4f ? t * (Length(figur) / lq) : t);
+        return m;
     }
+    if (s->retarget == js::RT_AnimationRelative) {
+        // UE: q = Clip * Skelett^-1 * Figur; Max rechnet mit Zeilenvektoren, also umgekehrte Reihenfolge
+        Matrix3 rf = b.ruhe, rq = bezug;
+        rf.SetRow(3, Point3(0, 0, 0));
+        rq.SetRow(3, Point3(0, 0, 0));
+        m.SetRow(3, Point3(0, 0, 0));
+        m = rf * Inverse(rq) * m;
+    }
+    m.SetRow(3, t + figur - q);
     return m;
 }
 
@@ -936,23 +1016,53 @@ DWORD WINAPI KeinFortschritt(LPVOID) { return 0; }
 
 // Skelett-Cache fuer Clips (Namensaufloesung), je Skelettpfad
 const js::RefSkeleton* SkelettFuer(js::Game& g, const std::string& pfad) {
+    // je Spiel: beide nennen ihre Skelette /Game/Characters/...
     static std::map<std::string, std::unique_ptr<js::RefSkeleton>> cache;
-    auto it = cache.find(pfad);
+    const std::string schluessel = std::to_string(g.Spiel()) + "|" + pfad;
+    auto it = cache.find(schluessel);
     if (it != cache.end()) return it->second.get();
     auto sk = std::make_unique<js::RefSkeleton>();
     std::string e;
     if (!js::ReadSkeleton(g, pfad, *sk, e)) sk.reset();
-    return cache.emplace(pfad, std::move(sk)).first->second.get();
+    return cache.emplace(schluessel, std::move(sk)).first->second.get();
 }
 
-bool LiesClip(js::Game& g, const std::string& pfad, js::AnimClip& c, std::string& fehler) {
+bool LiesEinzelClip(js::Game& g, const std::string& pfad, js::AnimClip& c, std::string& fehler) {
     js::Package pk;
     if (!g.LoadPackage(pfad, pk, fehler)) return false;
     const int e = pk.FindExport("AnimSequence");
     if (e < 0) { fehler = "no AnimSequence"; return false; }
     js::AnimClip info;
     js::ReadAnimInfo(g, pk, e, info);
-    return js::ReadAnimSequence(g, pfad, c, fehler, SkelettFuer(g, info.skeletonPath));
+    const js::RefSkeleton* sk = SkelettFuer(g, info.skeletonPath);
+    if (!js::ReadAnimSequence(g, pfad, c, fehler, sk)) return false;
+    // additive Clips sind nur eine Differenz: auf ihre eigene Bezugspose legen
+    return c.additive.empty() || (sk != nullptr && js::LoeseAdditiv(g, c, *sk, fehler));
+}
+
+bool LiesClipRoh(js::Game& g, const std::string& pfad, js::AnimClip& c, std::string& fehler);
+
+bool LiesClip(js::Game& g, const std::string& pfad, js::AnimClip& c, std::string& fehler) {
+    if (!LiesClipRoh(g, pfad, c, fehler)) return false;
+    if (const js::RefSkeleton* sk = SkelettFuer(g, c.skeletonPath)) js::MerkeRetarget(c, *sk);
+    return true;
+}
+
+// "basis.uasset|ueberlagerung.uasset": Clip mit Schwerthaltung darueber, gemischt wie im Spiel (js_misch.h)
+bool LiesClipRoh(js::Game& g, const std::string& pfad, js::AnimClip& c, std::string& fehler) {
+    const size_t trenn = pfad.find('|');
+    if (trenn == std::string::npos) return LiesEinzelClip(g, pfad, c, fehler);
+    if (!LiesEinzelClip(g, pfad.substr(0, trenn), c, fehler)) return false;
+    const js::RefSkeleton* sk = SkelettFuer(g, c.skeletonPath);
+    if (sk == nullptr) { fehler = "skeleton not readable"; return false; }
+    return js::MischeUeberlagerung(g, c, pfad.substr(trenn + 1), *sk, fehler);
+}
+
+// Anzeigename: "hero_NAV_Run_F + hero_NAV_CombatRun_Saber_ADD"
+std::string ClipName(const std::string& pfad) {
+    const size_t trenn = pfad.find('|');
+    if (trenn == std::string::npos) return js::Katalog::Blatt(pfad);
+    return js::Katalog::Blatt(pfad.substr(0, trenn)) + " + " + js::Katalog::Blatt(pfad.substr(trenn + 1));
 }
 
 } // namespace
@@ -974,6 +1084,8 @@ std::vector<SzenenFigur> FigurenInSzene() {
             f.name = NodeProp(n, _T("js_figur"));
             f.skelette = Trenne(NodeProp(n, _T("js_skel")));
             f.eigen = Trenne(NodeProp(n, _T("js_eigen")));
+            // Spiel der Figur; aeltere Importe ohne js_spiel stammen aus Survivor.
+            f.spiel = NodeProp(n, _T("js_spiel")) == "1" ? 1 : 2;
             it = nachId.emplace(id, aus.size()).first;
             aus.push_back(f);
         }
@@ -992,19 +1104,19 @@ bool WendeAnimationAn(js::Game& g, const std::string& animPfad, bool wurzelBeweg
     Interface* ip = GetCOREInterface();
     LogNeu(("Animation " + animPfad).c_str());
     ZielSkelett z;
-    if (!HoleSkelett(ip, id, z)) { bericht = L"No Jedi: Survivor character in the scene - import one first."; return false; }
+    if (!HoleSkelett(ip, id, z)) { bericht = L"No Jedi character (Fallen Order / Survivor) in the scene - import one first."; return false; }
     std::string fehler;
     js::AnimClip c;
     if (!LiesClip(g, animPfad, c, fehler)) {
         Log("FEHLER %s", fehler.c_str());
-        bericht = Breit(js::Katalog::Blatt(animPfad) + ": " + fehler);
+        bericht = Breit(ClipName(animPfad) + ": " + fehler);
         return false;
     }
     size_t passend = 0;
     const std::vector<const js::AnimTrack*> spuren = SpurenJeKnochen(c, z, passend);
-    Log("Clip: %s s, %d Bilder @ %s Hz, %zu Spuren, davon %zu im Skelett (%zu Knochen) der Figur %s, additiv '%s'", Dez(c.length, 3).c_str(),
-        c.numFrames, Dez(c.rate, 1).c_str(), c.tracks.size(), passend, z.knochen.size(), z.figur.c_str(), c.additive.c_str());
-    if (!PasstClip(c, passend)) {
+    Log("Clip: %s s, %d Bilder @ %s Hz, %zu Spuren, davon %zu im Skelett (%zu Knochen) der Figur %s, additiv auf '%s'", Dez(c.length, 3).c_str(),
+        c.numFrames, Dez(c.rate, 1).c_str(), c.tracks.size(), passend, z.knochen.size(), z.figur.c_str(), c.aufgeloest.c_str());
+    if (!PasstClip(c, z, passend)) {
         char b[256];
         std::snprintf(b, sizeof b, "This animation does not fit the character: only %zu of %zu tracks match its skeleton. Nothing changed.",
                       passend, c.tracks.size());
@@ -1032,7 +1144,7 @@ bool WendeAnimationAn(js::Game& g, const std::string& animPfad, bool wurzelBeweg
         ++mitKeys;
         ks.mitSkala = HatSkala(s);
         AnimateOn();
-        for (int k = 0; k < c.numFrames; ++k) ks.Setze(static_cast<TimeValue>(k) * tpf, LokalBei(b, s, c, k, wurzelBewegung, mass));
+        for (int k = 0; k < c.numFrames; ++k) ks.Setze(static_cast<TimeValue>(k) * tpf, LokalBei(b, s, k, wurzelBewegung, mass));
         AnimateOff();
         keys += ks.keys;
         flips += ks.flips;
@@ -1043,11 +1155,11 @@ bool WendeAnimationAn(js::Game& g, const std::string& animPfad, bool wurzelBeweg
     ip->EnableSceneRedraw();
     theHold.Resume();
     ip->RedrawViews(ip->GetTime());
-    const std::string name = js::Katalog::Blatt(animPfad);
+    const std::string name = ClipName(animPfad);
     Log("Fertig: %zu Knochen mit Keys, %zu Keys, %zu Vorzeichenwechsel, Bereich 0..%d", mitKeys, keys, flips, c.numFrames - 1);
     char b[400];
     std::snprintf(b, sizeof b, "%s: %d frames (%s s), %zu of %zu tracks on %s, %zu keys%s", name.c_str(), c.numFrames,
-                  Dez(c.length, 2).c_str(), passend, c.tracks.size(), z.figur.c_str(), keys, c.additive.empty() ? "" : " (additive, on the bind pose)");
+                  Dez(c.length, 2).c_str(), passend, c.tracks.size(), z.figur.c_str(), keys, c.aufgeloest.empty() ? "" : (" (additive, on " + c.aufgeloest + ")").c_str());
     bericht = Breit(b);
     return true;
 }
@@ -1059,7 +1171,7 @@ bool WendeFolgeAn(js::Game& g, const std::vector<std::string>& pfade, int abstan
     LogNeu(("Folge mit " + std::to_string(pfade.size()) + " Clips").c_str());
     plan.clear();
     ZielSkelett z;
-    if (!HoleSkelett(ip, id, z)) { bericht = L"No Jedi: Survivor character in the scene - import one first."; return false; }
+    if (!HoleSkelett(ip, id, z)) { bericht = L"No Jedi character (Fallen Order / Survivor) in the scene - import one first."; return false; }
     abstand = std::max(0, std::min(abstand, 1000));
 
     std::vector<js::AnimClip> clips;
@@ -1071,8 +1183,8 @@ bool WendeFolgeAn(js::Game& g, const std::vector<std::string>& pfade, int abstan
         if (!LiesClip(g, pfad, c, fehler)) { ++kaputt; Log("nicht lesbar %s: %s", pfad.c_str(), fehler.c_str()); continue; }
         size_t passend = 0;
         SpurenJeKnochen(c, z, passend);
-        if (!PasstClip(c, passend)) { ++unpassend; continue; }
-        namen.push_back(js::Katalog::Blatt(pfad));
+        if (!PasstClip(c, z, passend)) { ++unpassend; continue; }
+        namen.push_back(ClipName(pfad));
         clips.push_back(std::move(c));
     }
     if (clips.empty()) {
@@ -1100,7 +1212,7 @@ bool WendeFolgeAn(js::Game& g, const std::vector<std::string>& pfade, int abstan
     bool abgebrochen = false;
     theHold.Suspend();
     ip->DisableSceneRedraw();
-    ip->ProgressStart(_T("Jedi Survivor: loading animations into the timeline"), TRUE, KeinFortschritt, nullptr);
+    ip->ProgressStart(_T("Jedi Import: loading animations into the timeline"), TRUE, KeinFortschritt, nullptr);
     SuspendAnimate();
     for (size_t i = 0; i < z.knochen.size() && !abgebrochen; ++i) {
         const Bein& b = z.knochen[i];
@@ -1123,7 +1235,7 @@ bool WendeFolgeAn(js::Game& g, const std::vector<std::string>& pfade, int abstan
             for (int k = 0; k < cl.numFrames; ++k) {
                 TimeValue t = a + static_cast<TimeValue>(std::lround(k * (double)TIME_TICKSPERSEC / std::max(1.0f, cl.rate)));
                 if (t > e) t = e;
-                ks.Setze(t, LokalBei(b, s, cl, k, wurzelBewegung, mass));
+                ks.Setze(t, LokalBei(b, s, k, wurzelBewegung, mass));
             }
         }
         AnimateOff();
@@ -1237,7 +1349,8 @@ void ZeigeBereich(int startBild, int endeBild) {
 uint32_t ThemeFarbe(int welche) { return static_cast<uint32_t>(GetCustSysColor(welche)); }
 
 // ------------------------------------------------------------
-//  Datei -> Importieren: .utoc/.exe des Spiels oeffnet das Fenster
+//  Datei -> Importieren: .utoc/.pak/.exe des Spiels oeffnet das Fenster
+//  (auf dem Spiel, zu dem die Datei gehoert)
 // ------------------------------------------------------------
 int ImportiereEingang(const MCHAR* pfad, BOOL) {
     std::wstring w = pfad ? pfad : L"";
@@ -1247,7 +1360,10 @@ int ImportiereEingang(const MCHAR* pfad, BOOL) {
         if (p == std::wstring::npos) break;
         w = w.substr(0, p);
     }
-    if (IstSpielordner(w)) SchreibeEinstellung(L"Spielordner", w);
+    if (const int nr = SpielVonOrdner(w)) {
+        SchreibeEinstellung(SpielordnerSchluessel(nr), w);
+        SetzeAktivesSpiel(nr);
+    }
     return OeffneFenster() > 0 ? 1 : 0;
 }
 

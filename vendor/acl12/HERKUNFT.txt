@@ -1,0 +1,3 @@
+ACL v1.2.1 (https://github.com/nfrechette/acl, tag v1.2.1, MIT) - nur includes/
+Fuer Jedi: Fallen Order (Clip-Version 4). Wird in src/js_acl12.cpp unter dem Namensraum acl12 uebersetzt
+(eigene Bibliothek jsacl12 ohne die 1.3.5-Header), damit es sich nicht mit vendor/acl (1.3.5, Survivor) beisst.

@@ -28,7 +28,10 @@ bool LoeseBlueprint(Game& g, const std::string& bp, std::vector<FigurTeil>& teil
 
 // Ein RsCustomizationPiece lesen: Mesh (CustomizationRig), Slot (ohne "ECustomizationSlot::E...Slot"),
 // Materialien der ersten Farbvariante
-bool LiesCustomization(Game& g, const std::string& da, FigurTeil& teil, bool laden = false);
+// slots: alle belegten Slots; altTags: AltMeshTags ("Customization.Hero.Shirt.DefaultB" - die Jacke
+// waehlt damit die passende Hemd-/Hosenvariante darunter)
+bool LiesCustomization(Game& g, const std::string& da, FigurTeil& teil, bool laden = false,
+                       std::vector<std::string>* slots = nullptr, std::vector<std::string>* altTags = nullptr);
 
 // UE FRotator (Pitch, Yaw, Roll in Grad) -> Quaternion x y z w
 void RotatorZuQuat(const double pyr[3], float q[4]);

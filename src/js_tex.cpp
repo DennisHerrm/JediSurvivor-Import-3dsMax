@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <set>
 #include <cstdio>
 
 #pragma warning(push, 0)
@@ -165,8 +166,7 @@ bool LiesTextur(Game& g, const std::string& texPfad, int maxGroesse, std::vector
         std::string e2;
         if (m.flags & 0x40) d.assign(r.p + m.inlineAt, r.p + m.inlineAt + (size_t)m.size);
         else if (m.flags & 0x100) {
-            uint8_t ct = (m.flags & 0x800) ? CT_OptionalBulkData : CT_BulkData;
-            if (!g.ReadBulk(pk.id, ct, (uint64_t)m.offset, (uint64_t)m.size, d, e2)) continue;
+            if (!g.ReadBulk(pk, m.flags, (uint64_t)m.offset, (uint64_t)m.size, d, e2)) continue;
         } else continue;
         if (d.size() < (size_t)m.size) continue;
         if (!Dekodiere(format, d.data(), d.size(), m.w, m.h, rgba, err)) return false;
@@ -321,6 +321,12 @@ bool LoeseMaterial(Game& g, const std::string& matPfad, const std::wstring& cach
     std::vector<std::string> reihenfolge;
     std::string blend, shading;
     std::vector<std::string> fallback;                    // Texturen nach Namensregel (letzter Ausweg)
+    // Fallen Order (UE 4.21): Texturen stecken oft nur im Master; die Instanz nennt in
+    // TextureStreamingData die Namen der wirklich benutzten. Dann die Namensregel ueber die
+    // ganze Kette, aber nur fuer Texturen aus dieser Liste.
+    bool alt = false;
+    std::set<std::string> strom;                          // TextureStreamingData-Namen (klein)
+    std::vector<std::string> stromListe;                  // dieselben in ihrer Reihenfolge
     std::string pfad = matPfad;
     for (int tiefe = 0; tiefe < 8 && !pfad.empty(); tiefe++) {
         Package pk; std::string e;
@@ -379,8 +385,14 @@ bool LoeseMaterial(Game& g, const std::string& matPfad, const std::wstring& cach
             }
             if (shading.empty()) if (const Prop* sm = FindProp(ps, "ShadingModel")) shading = sm->str;
         }
-        if (tiefe == 0)
-            for (size_t i = 0; i < pk.imports.size(); i++) {
+        if (tiefe == 0) alt = pk.legacy;
+        if (alt)
+            if (const Prop* sd = FindProp(ps, "TextureStreamingData"))
+                for (const Prop& k : sd->kids)
+                    if (const Prop* tn = k.Get("TextureName"))
+                        if (strom.insert(Lower(tn->str)).second) stromListe.push_back(Lower(tn->str));
+        if (tiefe == 0 || alt)
+            for (size_t i = 0; i < pk.ImportCount(); i++) {   // auch Fallen Order (limports)
                 std::string pn, on, cn;
                 if (!g.ResolveImport(pk, (int)i, pn, on, cn, false) || pn.empty() || pn[0] != '/') continue;
                 fallback.push_back(pn);
@@ -407,15 +419,35 @@ bool LoeseMaterial(Game& g, const std::string& matPfad, const std::wstring& cach
         if (n.find("hair mask") != std::string::npos && EndetMit(texturen[n], "_rod")) { opaz = texturen[n]; nO = n; break; }
     // Keine Farbtextur als Parameter? Namensregel ueber die Texturen des Materialpakets
     // (Nightbrother: Night_body_C steckt fest im Master, der Vektor "Base Color" ist nur eine Toenung)
+    auto nebenTextur = [](const std::string& b) {
+        return Enthaelt(b, "detail") || Enthaelt(b, "flat") || Enthaelt(b, "default") || Enthaelt(b, "noise");
+    };
+    auto farbName = [](const std::string& b) {
+        return EndetMit(b, "_c") || EndetMit(b, "_d") || EndetMit(b, "_bc") || EndetMit(b, "_dif") || EndetMit(b, "_diffuse") ||
+               EndetMit(b, "_albedo") || EndetMit(b, "_basecolor") || EndetMit(b, "_col");
+    };
+    auto normalName = [](const std::string& b) {
+        return EndetMit(b, "_n") || EndetMit(b, "_nrm") || EndetMit(b, "_normal") || EndetMit(b, "_nml");
+    };
     if (farbe.empty() || texturen.empty())
         for (const std::string& pn : fallback) {
             std::string b = Lower(pn.substr(pn.find_last_of('/') + 1));
-            if (Enthaelt(b, "detail") || Enthaelt(b, "flat") || Enthaelt(b, "default") || Enthaelt(b, "noise")) continue;
-            if (farbe.empty() && (EndetMit(b, "_c") || EndetMit(b, "_d") || EndetMit(b, "_bc") || EndetMit(b, "_dif") ||
-                                  EndetMit(b, "_diffuse") || EndetMit(b, "_albedo") || EndetMit(b, "_basecolor") || EndetMit(b, "_col")))
-                farbe = pn;
-            else if (normal.empty() && (EndetMit(b, "_n") || EndetMit(b, "_nrm") || EndetMit(b, "_normal") || EndetMit(b, "_nml")))
-                normal = pn;
+            if (!strom.empty() && !strom.count(b)) continue;
+            if (nebenTextur(b)) continue;
+            if (farbe.empty() && farbName(b)) farbe = pn;
+            else if (normal.empty() && normalName(b)) normal = pn;
+        }
+    // Fallen Order: steckt die Textur noch tiefer (Material-Ebenen wie ML_Night_Skin), nennt sie nur
+    // noch TextureStreamingData - dann ueber den Dateinamen im Spiel, naechstgelegener Ordner.
+    if (alt && (farbe.empty() || normal.empty()))
+        for (const std::string& b : stromListe) {
+            if (nebenTextur(b)) continue;
+            const bool f = farbe.empty() && farbName(b), n = normal.empty() && normalName(b);
+            if (!f && !n) continue;
+            const std::string pn = g.PaketNachName(b, matPfad);
+            if (pn.empty()) continue;
+            if (f) farbe = pn;
+            else normal = pn;
         }
     // Farbe als Wert, wenn es keine Farbtextur gibt (Haarkappe: "Root Diffuse Color")
     if (farbe.empty()) {

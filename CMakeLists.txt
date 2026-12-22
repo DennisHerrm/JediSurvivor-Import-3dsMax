@@ -33,13 +33,24 @@ set(JS_LESER
     src/js_zen.h src/js_zen.cpp
     src/js_mesh.h src/js_mesh.cpp
     src/js_anim.h src/js_anim.cpp
+    src/js_misch.h src/js_misch.cpp
     src/js_figur.h src/js_figur.cpp
     src/js_katalog.h src/js_katalog.cpp
     src/js_tex.h src/js_tex.cpp
     src/js_bp.h src/js_bp.cpp
     vendor/miniz/miniz.c vendor/miniz/miniz_tinfl.c vendor/miniz/miniz_tdef.c vendor/miniz/miniz_zip.c)
 
+# ACL 1.2.1 fuer Fallen Order (Clip-Version 4): eigene Bibliothek, sieht NUR vendor/acl12 -
+# sonst faende "acl/..." die 1.3.5-Header von Survivor. Namensraum acl12 (siehe js_acl12.cpp).
+add_library(jsacl12 STATIC src/js_acl12.h src/js_acl12.cpp)
+target_include_directories(jsacl12 PRIVATE vendor/acl12/includes)
+target_compile_definitions(jsacl12 PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
+if(MSVC)
+    target_compile_options(jsacl12 PRIVATE /EHsc /utf-8 /W4)
+endif()
+
 add_library(jsleser STATIC ${JS_LESER})
+target_link_libraries(jsleser PUBLIC jsacl12)
 target_include_directories(jsleser PUBLIC src vendor/acl/includes vendor/miniz vendor/bcdec)
 target_compile_definitions(jsleser PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
 if(MSVC)

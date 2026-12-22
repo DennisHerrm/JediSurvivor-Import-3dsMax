@@ -19,16 +19,16 @@
     (
       try
       (
-        local mnuSub = mgr.mainMenuBar.CreateSubMenu sSubMenuGuid "Jedi Survivor Tool"
+        local mnuSub = mgr.mainMenuBar.CreateSubMenu sSubMenuGuid "Jedi Tool"
         if (mnuSub != undefined) then
         (
-          mnuSub.CreateAction sActionGuid 647394 "JSImport_Open`Jedi Survivor Tool"
-          mnuSub.CreateAction sAnimGuid 647394 "JSImport_Anim`Jedi Survivor Tool"
+          mnuSub.CreateAction sActionGuid 647394 "JSImport_Open`Jedi Tool"
+          mnuSub.CreateAction sAnimGuid 647394 "JSImport_Anim`Jedi Tool"
         )
         else
-          format "[JediSurvivor] CreateSubMenu returned undefined - GUID already taken?\n"
+          format "[JediImport] CreateSubMenu returned undefined - GUID already taken?\n"
       )
-      catch (format "[JediSurvivor] menu could not be created: %\n" (getCurrentException()))
+      catch (format "[JediImport] menu could not be created: %\n" (getCurrentException()))
     )
   )
 

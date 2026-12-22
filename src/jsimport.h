@@ -1,10 +1,11 @@
 // ============================================================
-//  Jedi Survivor Import - Plugin-Kopf
+//  Jedi Import - Plugin-Kopf
 //
-//  Figuren und Animationen aus Star Wars Jedi: Survivor direkt aus
-//  den Spielcontainern (SwGame\Content\Paks\*.utoc/.ucas) nach
-//  3ds Max: Skelett, Meshes (mehrere Teile zu einer Figur), Skin,
-//  Materialien, Animationen.
+//  Figuren und Animationen aus Star Wars Jedi: Survivor (UE 4.26,
+//  SwGame\Content\Paks\*.utoc/.ucas) und Star Wars Jedi: Fallen Order
+//  (UE 4.21, SwGame\Content\Paks\*.pak) direkt nach 3ds Max: Skelett,
+//  Meshes (mehrere Teile zu einer Figur), Skin, Materialien, Animationen.
+//  Umschalter oben im Figurenfenster wie beim TFU Import.
 //
 //  Der Leser (js_*.h) ist derselbe, den jsdump.exe benutzt.
 // ============================================================
@@ -22,8 +23,8 @@
 #include <string>
 #include <vector>
 
-#define JSIMPORT_VERSION      10
-#define JSIMPORT_VERSION_STR  _T("0.1.0")
+#define JSIMPORT_VERSION      20
+#define JSIMPORT_VERSION_STR  _T("0.2.0")
 
 // Einmalig gezogen, nie wieder aendern.
 #define JSIMPORT_SCENE_CLASS_ID  Class_ID(0x5d3a91c7, 0x13e84b2f)
@@ -42,10 +43,19 @@ void Log(const char* format, ...);
 std::wstring Breit(const std::string& s);
 std::string Utf8(const std::wstring& w);
 
-// Spiel laden (Container + Katalog), einmal je Ordner.
-bool IstSpielordner(const std::wstring& o);
-std::wstring SucheSpiel();
+// Spiel laden (Container + Katalog), einmal je Spiel. Spiel 1 = Fallen Order, 2 = Survivor, 0 = keins.
+int SpielVonOrdner(const std::wstring& o);
+bool IstSpielordner(const std::wstring& o, int spiel = 0);   // 0 = eines der beiden
+std::wstring SucheSpiel(int spiel);
+std::wstring SpielordnerSchluessel(int spiel);
+int AktivesSpiel();
+void SetzeAktivesSpiel(int spiel);
+const wchar_t* SpielName(int spiel);   // "Star Wars Jedi: Fallen Order"
+const wchar_t* SpielKurz(int spiel);   // "Fallen Order"
+std::wstring TexturAblage(int spiel);
+// Ordner leer = gemerkter/gefundener Ordner des aktiven Spiels
 bool Spiel(const std::wstring& ordner, js::Game*& game, const js::Katalog*& katalog, std::string& fehler);
+bool SpielNr(int spiel, js::Game*& game, const js::Katalog*& katalog, std::string& fehler);
 
 struct ImportOptionen {
     bool texturen = true;
@@ -67,6 +77,7 @@ struct SzenenFigur {
     std::string id, name;
     std::vector<std::string> skelette;
     std::vector<std::string> eigen;   // js::EigeneSchluessel - leer bei Figuren aelterer Fassungen
+    int spiel = 2;                    // js_spiel der Knoten (aeltere Importe: Survivor)
     size_t knochen = 0;
 };
 std::vector<SzenenFigur> FigurenInSzene();

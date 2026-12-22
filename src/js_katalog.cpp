@@ -6,13 +6,16 @@
 #include <atomic>
 #include <thread>
 #include <cstdio>
+#include <cstring>
+#include <cctype>
 #include <algorithm>
+#include <charconv>
 #include <map>
 #include <set>
 
 namespace js {
 
-static const char* kCacheKennung = "JSIKATALOG 6";
+static const char* kCacheKennung = "JSIKATALOG 9";   // 9: Zahlen immer mit Punkt
 
 std::string Katalog::Blatt(const std::string& file) {
     size_t sl = file.find_last_of('/');
@@ -37,12 +40,13 @@ static int KategorieVon(const std::string& file) {
     return K_Welt;
 }
 
-// Schluessel fuer den Cache: Groesse + Zeit aller .utoc/.ucas
+// Schluessel fuer den Cache: Groesse + Zeit aller .utoc/.ucas (Survivor) bzw. .pak (Fallen Order)
 static std::string Fingerabdruck(Game& g) {
     std::string s = kCacheKennung;
+    if (g.Alt()) s += "|FO 2";   // 2: ohne Kletterkrallen
     std::wstring paks = g.Ar().GameDir() + L"\\SwGame\\Content\\Paks\\";
     WIN32_FIND_DATAW fd;
-    HANDLE f = FindFirstFileW((paks + L"*.u*").c_str(), &fd);
+    HANDLE f = FindFirstFileW((paks + (g.Alt() ? L"*.pak" : L"*.u*")).c_str(), &fd);
     if (f == INVALID_HANDLE_VALUE) return s;
     std::vector<std::string> teile;
     do {
@@ -70,6 +74,12 @@ static std::vector<std::string> Spalten(const std::string& z) {
     return o;
 }
 
+static float ZahlAus(const std::string& s) {
+    float v = 0.f;
+    std::from_chars(s.data(), s.data() + s.size(), v);
+    return v;
+}
+
 static bool LiesCache(const std::wstring& datei, const std::string& fp, Katalog& k) {
     FILE* f = _wfopen(datei.c_str(), L"rb");
     if (!f) return false;
@@ -89,9 +99,9 @@ static bool LiesCache(const std::wstring& datei, const std::string& fp, Katalog&
             MeshEintrag m; m.file = s[1]; m.skeleton = s[2];
             m.name = Katalog::Blatt(m.file); m.gruppe = Katalog::Gruppe(m.file); m.kategorie = KategorieVon(m.file);
             k.meshes.push_back(std::move(m));
-        } else if (s.size() >= 4 && s[0] == "B") {
-            FigurEintrag fe; fe.file = s[1]; fe.ganz = s[2] == "1";
-            for (size_t i = 3; i < s.size(); i++) {
+        } else if (s.size() >= 5 && s[0] == "B") {
+            FigurEintrag fe; fe.file = s[1]; fe.ganz = s[2] == "1"; fe.name = s[3];
+            for (size_t i = 4; i < s.size(); i++) {
                 // mesh|mat,mat|socket|qx,qy,qz,qw,tx,ty,tz,sx,sy,sz
                 FigurTeil t;
                 auto teile = [](const std::string& m, char z) {
@@ -107,23 +117,30 @@ static bool LiesCache(const std::wstring& datei, const std::string& fp, Katalog&
                     t.socket = feld[2];
                     const std::vector<std::string> z = teile(feld[3], ',');
                     if (z.size() >= 10) {
-                        for (int c = 0; c < 4; c++) t.relRot[c] = (float)atof(z[c].c_str());
-                        for (int c = 0; c < 3; c++) { t.relPos[c] = (float)atof(z[4 + c].c_str()); t.relScale[c] = (float)atof(z[7 + c].c_str()); }
+                        for (int c = 0; c < 4; c++) t.relRot[c] = ZahlAus(z[c].c_str());
+                        for (int c = 0; c < 3; c++) { t.relPos[c] = ZahlAus(z[4 + c].c_str()); t.relScale[c] = ZahlAus(z[7 + c].c_str()); }
                     }
                 }
                 if (feld.size() > 4) t.slot = feld[4];
                 fe.teile.push_back(t);
             }
-            fe.name = Katalog::Blatt(fe.file); if (fe.name.rfind("BP_", 0) == 0) fe.name = fe.name.substr(3);
             fe.gruppe = Katalog::Gruppe(fe.file); fe.kategorie = KategorieVon(fe.file);
             k.figuren.push_back(std::move(fe));
         } else if (s.size() >= 6 && s[0] == "A") {
-            AnimEintrag a; a.file = s[1]; a.skeleton = s[2]; a.frames = atoi(s[3].c_str()); a.laenge = (float)atof(s[4].c_str()); a.additiv = s[5] == "1";
+            AnimEintrag a; a.file = s[1]; a.skeleton = s[2]; a.frames = atoi(s[3].c_str()); a.laenge = ZahlAus(s[4].c_str()); a.additiv = s[5] == "1";
             a.name = Katalog::Blatt(a.file); a.gruppe = Katalog::Gruppe(a.file);
             k.anims.push_back(std::move(a));
         }
     }
     return !k.meshes.empty();
+}
+
+// Zahlen im Cache immer mit Dezimalpunkt: Max stellt die Sprache des Systems ein, printf schrieb dann
+// "0,7069991" - und das Komma trennt hier die Felder (Waffen lagen nach dem Einlesen Kilometer entfernt).
+static std::string Zahl(float v) {
+    char b[48];
+    const auto r = std::to_chars(b, b + sizeof b, v);
+    return std::string(b, r.ptr);
 }
 
 static void SchreibeCache(const std::wstring& datei, const std::string& fp, const Katalog& k) {
@@ -132,23 +149,161 @@ static void SchreibeCache(const std::wstring& datei, const std::string& fp, cons
     if (!f) return;
     fprintf(f, "%s\n", fp.c_str());
     for (auto& fi : k.figuren) {
-        fprintf(f, "B\t%s\t%d", fi.file.c_str(), fi.ganz ? 1 : 0);
+        fprintf(f, "B\t%s\t%d\t%s", fi.file.c_str(), fi.ganz ? 1 : 0, fi.name.c_str());
         for (auto& t : fi.teile) {
             fprintf(f, "\t%s|", t.mesh.c_str());
             for (size_t i = 0; i < t.materialien.size(); i++) fprintf(f, "%s%s", i ? "," : "", t.materialien[i].c_str());
             fprintf(f, "|%s|", t.socket.c_str());
             if (!t.socket.empty())
-                fprintf(f, "%.7g,%.7g,%.7g,%.7g,%.7g,%.7g,%.7g,%.7g,%.7g,%.7g", t.relRot[0], t.relRot[1], t.relRot[2], t.relRot[3],
-                        t.relPos[0], t.relPos[1], t.relPos[2], t.relScale[0], t.relScale[1], t.relScale[2]);
+                fprintf(f, "%s,%s,%s,%s,%s,%s,%s,%s,%s,%s", Zahl(t.relRot[0]).c_str(), Zahl(t.relRot[1]).c_str(), Zahl(t.relRot[2]).c_str(),
+                        Zahl(t.relRot[3]).c_str(), Zahl(t.relPos[0]).c_str(), Zahl(t.relPos[1]).c_str(), Zahl(t.relPos[2]).c_str(),
+                        Zahl(t.relScale[0]).c_str(), Zahl(t.relScale[1]).c_str(), Zahl(t.relScale[2]).c_str());
             fprintf(f, "|%s", t.slot.c_str());
         }
         fprintf(f, "\n");
     }
     for (auto& m : k.meshes) fprintf(f, "M\t%s\t%s\n", m.file.c_str(), m.skeleton.c_str());
-    for (auto& a : k.anims) fprintf(f, "A\t%s\t%s\t%d\t%.4f\t%d\n", a.file.c_str(), a.skeleton.c_str(), a.frames, a.laenge, a.additiv ? 1 : 0);
+    for (auto& a : k.anims) fprintf(f, "A\t%s\t%s\t%d\t%s\t%d\n", a.file.c_str(), a.skeleton.c_str(), a.frames, Zahl(a.laenge).c_str(), a.additiv ? 1 : 0);
     fclose(f);
     MoveFileExW(tmp.c_str(), datei.c_str(), MOVEFILE_REPLACE_EXISTING);
 }
+
+// ------------------------------------------------------------
+//  Cal-Kostueme: das Spiel hat keine fertigen Outfits, nur Teile je Slot (Jacke, Hemd, Hose,
+//  Haare, Holster). Die Teile gleichen Namens (Wanderer, Hunter ...) bilden ein Outfit. Jede
+//  Jacke waehlt per AltMeshTags ("Customization.Hero.Shirt.DefaultB") die Hemd-/Hosenvariante,
+//  die darunter passt - wie im Spiel.
+// ------------------------------------------------------------
+namespace {
+
+struct Stueck {
+    FigurTeil t;
+    std::vector<std::string> slots, tags;
+    std::string da;     // DA-Name ("DA_Hero_ShirtDefaultVersionA"), leer fuer Nicht-Customization (Hero_common)
+};
+
+const char* const kCalDA = "/Game/Characters/Hero/Logic/Definitions/Customization/";
+
+bool LiesStueck(Game& g, const std::string& da, Stueck& s) {
+    s = Stueck();
+    if (!LiesCustomization(g, da, s.t, false, &s.slots, &s.tags)) return false;
+    s.da = Katalog::Blatt(da);
+    return true;
+}
+
+// "DA_Hero_ShirtDefaultVersionA" -> "Default", "DA_Hero_TankTopAVersionA" -> "TankTopA", "DA_Hero_PantsHunter" -> "Hunter"
+std::string StueckFamilie(const std::string& da) {
+    std::string f = da;
+    if (f.rfind("DA_Hero_", 0) == 0) f = f.substr(8);
+    for (const char* v : { "Shirt", "Pants" })
+        if (f.rfind(v, 0) == 0) { f = f.substr(strlen(v)); break; }
+    const size_t v = f.rfind("Version");
+    if (v != std::string::npos && v + 8 == f.size()) f = f.substr(0, v);
+    return f;
+}
+
+// Variante <buchstabe> eines Meshes: Hero_shirtDefaultVersionA_aux -> Hero_shirtDefaultVersionB ...
+std::string Variante(const std::string& mesh, const std::string& typ, const std::string& familie, char buchstabe,
+                     const std::map<std::string, std::string>& alle) {
+    const size_t sl = mesh.find_last_of('/');
+    const std::string ordner = mesh.substr(0, sl + 1), blatt = mesh.substr(sl + 1);
+    std::vector<std::string> kand;
+    std::string vor = blatt, nach;
+    const size_t v = blatt.rfind("Version");
+    if (v != std::string::npos && v + 7 < blatt.size()) { vor = blatt.substr(0, v); nach = blatt.substr(v + 8); }
+    const std::string L(1, buchstabe);
+    for (int durchgang = 0; durchgang < 2; ++durchgang) {
+        kand.push_back(vor + "Version" + L + nach);
+        kand.push_back(vor + "Version" + L);
+        kand.push_back(vor + "Version" + L + "_aux");
+        kand.push_back(vor + "Version" + L + "_Hvk_ClothMesh");
+        while (!vor.empty() && isdigit(static_cast<unsigned char>(vor.back()))) vor.pop_back();   // Hero_shirtJFO1 -> Hero_shirtJFO
+    }
+    const std::string t = typ == "Shirt" ? "shirt" : "pants";
+    for (const char* e : { "", "_aux", "_Hvk_ClothMesh" }) kand.push_back("Hero_" + t + familie + "Version" + L + e);
+    for (const std::string& k : kand) {
+        auto it = alle.find(Lower(ordner + k));
+        if (it != alle.end()) return it->second;
+    }
+    return std::string();
+}
+
+std::vector<FigurEintrag> CalKostueme(Game& g, const FigurEintrag& hero, const std::map<std::string, std::string>& meshes) {
+    std::vector<FigurEintrag> aus;
+    // Grundfigur mit den Slots ihrer Teile (Hero_common hat keinen Slot und bleibt immer)
+    std::vector<Stueck> basis;
+    for (const FigurTeil& t : hero.teile) {
+        Stueck s;
+        if (t.quelle.empty() || !LiesStueck(g, t.quelle, s)) s = Stueck();
+        s.t = t;
+        basis.push_back(s);
+    }
+    struct Vorlage { std::string name; std::vector<std::string> da; };
+    std::vector<Vorlage> vorlagen;
+    static const char* const outfits[] = { "Default", "Wanderer", "Hunter", "Commander", "Bomber", "Cowboy", "Mercenary", "ShinCal",
+                                           "HanSolo", "LukeSkywalker", "ObiWan", "JFO", "Jedi", "ISBOfficer" };
+    for (const char* o : outfits) {
+        const std::string f = o;
+        Vorlage v{ "Cal_" + f, { "Jacket/DA_Hero_Jacket" + f, "Shirt/DA_Hero_Shirt" + f + "VersionA", "Pants/DA_Hero_Pants" + f + "VersionA",
+                                 "Pants/DA_Hero_Pants" + f } };
+        if (f == "Default") v.da = { "Jacket/DA_Hero_JacketDefault" };
+        if (f == "LukeSkywalker") v.da.push_back("HairAJK/DA_Hero_HairLuke");
+        if (f == "JFO") v.da.push_back("HairAJK/DA_Hero_HairJFO");
+        if (f == "ISBOfficer") v.da.push_back("Holster/DA_Hero_Holster_ISBOfficerDisguise");
+        vorlagen.push_back(v);
+    }
+    for (const char* j : { "Ace", "Aviator", "Bandolier", "Poncho", "Drifter", "Exotic", "Ronin", "Survivor" })
+        vorlagen.push_back({ std::string("Cal_") + j, { std::string("Jacket/DA_Hero_Jacket") + j } });
+    vorlagen.push_back({ "Cal_Inquisitor", { "MainBody/DA_InquisitorCal" } });
+    vorlagen.push_back({ "Cal_JFO_Upgraded", { "MainBody/DA_HeroJFO_Upgraded" } });
+
+    for (const Vorlage& v : vorlagen) {
+        std::vector<Stueck> teile = basis;
+        size_t neu = 0;
+        for (const std::string& d : v.da) {
+            Stueck s;
+            if (!LiesStueck(g, kCalDA + d, s)) continue;
+            // was dieselben Slots belegt, wird ersetzt
+            teile.erase(std::remove_if(teile.begin(), teile.end(), [&](const Stueck& b) {
+                for (const std::string& x : b.slots)
+                    if (std::find(s.slots.begin(), s.slots.end(), x) != s.slots.end()) return true;
+                return false;
+            }), teile.end());
+            teile.push_back(s);
+            ++neu;
+        }
+        if (neu == 0) continue;
+        // Tags der Jacke: passende Hemd-/Hosenvariante darunter
+        std::vector<std::string> tags;
+        for (const Stueck& s : teile) tags.insert(tags.end(), s.tags.begin(), s.tags.end());
+        for (Stueck& s : teile) {
+            if (s.da.empty() || s.slots.size() != 1) continue;
+            const std::string typ = s.slots[0] == "UpperBody" ? "Shirt" : s.slots[0] == "LowerBody" ? "Pants" : "";
+            if (typ.empty()) continue;
+            const std::string fam = Lower(StueckFamilie(s.da));
+            const std::string praefix = "Customization.Hero." + typ + ".";
+            for (const std::string& tg : tags) {
+                if (tg.rfind(praefix, 0) != 0 || tg.size() < praefix.size() + 2) continue;
+                const std::string x = tg.substr(praefix.size());
+                const std::string tf = x.substr(0, x.size() - 1);
+                if (fam.rfind(Lower(tf), 0) != 0) continue;
+                const std::string m = Variante(s.t.mesh, typ, tf, x.back(), meshes);
+                if (!m.empty() && _stricmp(m.c_str(), s.t.mesh.c_str()) != 0) { s.t.mesh = m; s.t.materialien.clear(); }
+                break;
+            }
+        }
+        FigurEintrag fe;
+        fe.file = hero.file;
+        fe.name = v.name;
+        fe.gruppe = hero.gruppe;
+        fe.kategorie = hero.kategorie;
+        for (const Stueck& s : teile) fe.teile.push_back(s.t);
+        aus.push_back(std::move(fe));
+    }
+    return aus;
+}
+
+} // namespace
 
 bool Katalog::Baue(Game& g, const std::wstring& cacheDatei, std::string& err, const std::function<void(size_t, size_t)>& fortschritt) {
     meshes.clear(); anims.clear(); figuren.clear();
@@ -270,6 +425,25 @@ bool Katalog::Baue(Game& g, const std::wstring& cacheDatei, std::string& err, co
         auto it = nachTeilen.find(schl);
         if (it == nachTeilen.end()) { nachTeilen[schl] = figuren.size(); figuren.push_back(std::move(f)); }
         else if (f.name.size() < figuren[it->second].name.size()) figuren[it->second] = std::move(f);
+    }
+    // Cal-Kostueme neben der Grundfigur
+    {
+        std::map<std::string, std::string> meshPfade;   // klein -> /Game/...
+        for (size_t i = 0; i < liste.size(); i++)
+            if (erg[i].art == 'M') {
+                std::string pf = liste[i]->path;   // SwGame/Content/...uasset
+                if (pf.rfind("SwGame/Content/", 0) == 0) pf = "/Game/" + pf.substr(15);
+                const size_t pu = pf.rfind(".uasset");
+                if (pu != std::string::npos) pf = pf.substr(0, pu);
+                meshPfade[Lower(pf)] = pf;
+            }
+        for (size_t i = 0, n0 = figuren.size(); i < n0; i++)
+            if (_stricmp(figuren[i].name.c_str(), "Hero") == 0) {
+                figuren[i].name = "Cal";   // BP_Hero - steht so neben seinen Kostuemen
+                std::vector<FigurEintrag> k = CalKostueme(g, figuren[i], meshPfade);
+                for (auto& x : k) figuren.push_back(std::move(x));
+                break;
+            }
     }
     std::sort(figuren.begin(), figuren.end(), [](const FigurEintrag& a, const FigurEintrag& b) { return _stricmp(a.name.c_str(), b.name.c_str()) < 0; });
 
@@ -416,6 +590,17 @@ std::vector<std::string> EigeneSchluessel(const std::string& blueprint, const st
     for (const std::string& x : wo) if (!o.count(x)) aus.push_back("wo:" + x);
     for (const std::string& x : wk) if (!k.count(x)) aus.push_back("wk:" + x);
     return aus;
+}
+
+bool IstGesichtsClip(const AnimEintrag& a) {
+    const std::string d = Lower(a.file);
+    if (d.find("facialanim") != std::string::npos || d.find("/face/") != std::string::npos) return true;
+    const std::string sk = Lower(Katalog::Blatt(a.skeleton));
+    return sk.find("_face") != std::string::npos;
+}
+
+bool IstZwischensequenz(const AnimEintrag& a) {
+    return Lower(a.file).find("/cinematics/") != std::string::npos;
 }
 
 EigeneClips::EigeneClips(const std::vector<std::string>& eigen, const std::vector<std::string>& sk, bool weit) {

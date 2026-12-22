@@ -1,6 +1,6 @@
 @echo off
 REM ===========================================================================
-REM  Jedi Survivor Import for 3ds Max - uninstall (counterpart of Install.bat)
+REM  Jedi Import for 3ds Max - uninstall (counterpart of Install.bat)
 REM  Removes the package from both locations. If you installed with the
 REM  Setup.exe, better uninstall via Windows Settings - Apps.
 REM ===========================================================================
@@ -9,7 +9,7 @@ set "ZIEL_ALLE=%ProgramData%\Autodesk\ApplicationPlugins\JSImport"
 set "ZIEL_ICH=%APPDATA%\Autodesk\ApplicationPlugins\JSImport"
 
 echo.
-echo  Jedi Survivor Import for 3ds Max - uninstall
+echo  Jedi Import for 3ds Max - uninstall
 echo  ====================================
 echo.
 

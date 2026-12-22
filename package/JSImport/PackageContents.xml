@@ -4,12 +4,12 @@
     AutodeskProduct="3ds Max"
     ProductType="Application"
     Name="JSImport"
-    Description="Star Wars Jedi: Survivor Importer"
-    AppVersion="0.1.0"
-    FriendlyVersion="0.1.0"
+    Description="Star Wars Jedi: Fallen Order + Survivor Importer"
+    AppVersion="0.2.0"
+    FriendlyVersion="0.2.0"
     Author="DH"
     UpgradeCode="{B09CE0F6-3BB2-4CC5-8AE7-FD509F5009FF}"
-    ProductCode="{32ACB271-7C88-4EAC-97E7-88005D9B94B9}">
+    ProductCode="{484C3D8C-AA65-4489-AE98-29CDA064BAB9}">
 
     <!-- UpgradeCode bleibt fuer immer; ProductCode bei jeder Aenderung neu. -->
 
@@ -20,108 +20,108 @@
          Fehlt die .dlu eines Jahrgangs, laedt Max dort einfach nichts. -->
     <Components Description="plugins parts">
         <RuntimeRequirements OS="Win64" Platform="3ds Max" SeriesMin="2016" SeriesMax="2016" />
-        <ComponentEntry AppName="JSImport" Version="0.1.0"
+        <ComponentEntry AppName="JSImport" Version="0.2.0"
                         ModuleName="./Contents/2016/JSImport.dlu"
-                        AppDescription="Jedi Survivor Importer (character + animation windows)" />
+                        AppDescription="Jedi Importer, Fallen Order + Survivor (character + animation windows)" />
     </Components>
 
     <Components Description="plugins parts">
         <RuntimeRequirements OS="Win64" Platform="3ds Max" SeriesMin="2017" SeriesMax="2017" />
-        <ComponentEntry AppName="JSImport" Version="0.1.0"
+        <ComponentEntry AppName="JSImport" Version="0.2.0"
                         ModuleName="./Contents/2017/JSImport.dlu"
-                        AppDescription="Jedi Survivor Importer (character + animation windows)" />
+                        AppDescription="Jedi Importer, Fallen Order + Survivor (character + animation windows)" />
     </Components>
 
     <Components Description="plugins parts">
         <RuntimeRequirements OS="Win64" Platform="3ds Max" SeriesMin="2018" SeriesMax="2018" />
-        <ComponentEntry AppName="JSImport" Version="0.1.0"
+        <ComponentEntry AppName="JSImport" Version="0.2.0"
                         ModuleName="./Contents/2018/JSImport.dlu"
-                        AppDescription="Jedi Survivor Importer (character + animation windows)" />
+                        AppDescription="Jedi Importer, Fallen Order + Survivor (character + animation windows)" />
     </Components>
 
     <Components Description="plugins parts">
         <RuntimeRequirements OS="Win64" Platform="3ds Max" SeriesMin="2019" SeriesMax="2019" />
-        <ComponentEntry AppName="JSImport" Version="0.1.0"
+        <ComponentEntry AppName="JSImport" Version="0.2.0"
                         ModuleName="./Contents/2019/JSImport.dlu"
-                        AppDescription="Jedi Survivor Importer (character + animation windows)" />
+                        AppDescription="Jedi Importer, Fallen Order + Survivor (character + animation windows)" />
     </Components>
 
     <Components Description="plugins parts">
         <RuntimeRequirements OS="Win64" Platform="3ds Max" SeriesMin="2020" SeriesMax="2020" />
-        <ComponentEntry AppName="JSImport" Version="0.1.0"
+        <ComponentEntry AppName="JSImport" Version="0.2.0"
                         ModuleName="./Contents/2020/JSImport.dlu"
-                        AppDescription="Jedi Survivor Importer (character + animation windows)" />
+                        AppDescription="Jedi Importer, Fallen Order + Survivor (character + animation windows)" />
     </Components>
 
     <Components Description="plugins parts">
         <RuntimeRequirements OS="Win64" Platform="3ds Max" SeriesMin="2021" SeriesMax="2021" />
-        <ComponentEntry AppName="JSImport" Version="0.1.0"
+        <ComponentEntry AppName="JSImport" Version="0.2.0"
                         ModuleName="./Contents/2021/JSImport.dlu"
-                        AppDescription="Jedi Survivor Importer (character + animation windows)" />
+                        AppDescription="Jedi Importer, Fallen Order + Survivor (character + animation windows)" />
     </Components>
 
     <Components Description="plugins parts">
         <RuntimeRequirements OS="Win64" Platform="3ds Max" SeriesMin="2022" SeriesMax="2022" />
-        <ComponentEntry AppName="JSImport" Version="0.1.0"
+        <ComponentEntry AppName="JSImport" Version="0.2.0"
                         ModuleName="./Contents/2022/JSImport.dlu"
-                        AppDescription="Jedi Survivor Importer (character + animation windows)" />
+                        AppDescription="Jedi Importer, Fallen Order + Survivor (character + animation windows)" />
     </Components>
 
     <Components Description="plugins parts">
         <RuntimeRequirements OS="Win64" Platform="3ds Max" SeriesMin="2023" SeriesMax="2023" />
-        <ComponentEntry AppName="JSImport" Version="0.1.0"
+        <ComponentEntry AppName="JSImport" Version="0.2.0"
                         ModuleName="./Contents/2023/JSImport.dlu"
-                        AppDescription="Jedi Survivor Importer (character + animation windows)" />
+                        AppDescription="Jedi Importer, Fallen Order + Survivor (character + animation windows)" />
     </Components>
 
     <Components Description="plugins parts">
         <RuntimeRequirements OS="Win64" Platform="3ds Max" SeriesMin="2024" SeriesMax="2024" />
-        <ComponentEntry AppName="JSImport" Version="0.1.0"
+        <ComponentEntry AppName="JSImport" Version="0.2.0"
                         ModuleName="./Contents/2024/JSImport.dlu"
-                        AppDescription="Jedi Survivor Importer (character + animation windows)" />
+                        AppDescription="Jedi Importer, Fallen Order + Survivor (character + animation windows)" />
     </Components>
 
     <Components Description="plugins parts">
         <RuntimeRequirements OS="Win64" Platform="3ds Max" SeriesMin="2025" SeriesMax="2025" />
-        <ComponentEntry AppName="JSImport" Version="0.1.0"
+        <ComponentEntry AppName="JSImport" Version="0.2.0"
                         ModuleName="./Contents/2025/JSImport.dlu"
-                        AppDescription="Jedi Survivor Importer (character + animation windows)" />
+                        AppDescription="Jedi Importer, Fallen Order + Survivor (character + animation windows)" />
     </Components>
 
     <Components Description="plugins parts">
         <RuntimeRequirements OS="Win64" Platform="3ds Max" SeriesMin="2026" SeriesMax="2026" />
-        <ComponentEntry AppName="JSImport" Version="0.1.0"
+        <ComponentEntry AppName="JSImport" Version="0.2.0"
                         ModuleName="./Contents/2026/JSImport.dlu"
-                        AppDescription="Jedi Survivor Importer (character + animation windows)" />
+                        AppDescription="Jedi Importer, Fallen Order + Survivor (character + animation windows)" />
     </Components>
 
     <Components Description="plugins parts">
         <RuntimeRequirements OS="Win64" Platform="3ds Max" SeriesMin="2027" SeriesMax="2027" />
-        <ComponentEntry AppName="JSImport" Version="0.1.0"
+        <ComponentEntry AppName="JSImport" Version="0.2.0"
                         ModuleName="./Contents/2027/JSImport.dlu"
-                        AppDescription="Jedi Survivor Importer (character + animation windows)" />
+                        AppDescription="Jedi Importer, Fallen Order + Survivor (character + animation windows)" />
     </Components>
 
     <Components Description="macroscripts parts">
         <RuntimeRequirements OS="Win64" Platform="3ds Max" SeriesMin="2016" SeriesMax="2027" />
-        <ComponentEntry AppName="JSImportMacro" Version="0.1.0"
+        <ComponentEntry AppName="JSImportMacro" Version="0.2.0"
                         ModuleName="./Contents/MacroScripts/JSImport.mcr"
-                        AppDescription="Menu commands Import Jedi Survivor / Jedi Survivor Animations" />
+                        AppDescription="Menu commands Import Jedi / Jedi Animations" />
     </Components>
 
     <!-- Bis 2024 menuMan, braucht die fertige Oberflaeche: post-start-up. -->
     <Components Description="post-start-up scripts parts">
         <RuntimeRequirements OS="Win64" Platform="3ds Max" SeriesMin="2016" SeriesMax="2024" />
-        <ComponentEntry AppName="JSImportMenuLegacy" Version="0.1.0"
+        <ComponentEntry AppName="JSImportMenuLegacy" Version="0.2.0"
                         ModuleName="./Contents/Post-Start-Up_Scripts/JSMenu_2016_2024.ms"
-                        AppDescription="Menu Jedi Survivor Tool (menuMan, up to 2024)" />
+                        AppDescription="Menu Jedi Tool (menuMan, up to 2024)" />
     </Components>
 
     <!-- Ab 2025 PRE-start-up: #cuiRegisterMenus muss vor dem Menueaufbau angemeldet sein. -->
     <Components Description="pre-start-up scripts parts">
         <RuntimeRequirements OS="Win64" Platform="3ds Max" SeriesMin="2025" SeriesMax="2027" />
-        <ComponentEntry AppName="JSImportMenu" Version="0.1.0"
+        <ComponentEntry AppName="JSImportMenu" Version="0.2.0"
                         ModuleName="./Contents/Pre-Start-Up_Scripts/JSMenu_2025_2027.ms"
-                        AppDescription="Menu Jedi Survivor Tool (CuiMenuManager, 2025+)" />
+                        AppDescription="Menu Jedi Tool (CuiMenuManager, 2025+)" />
     </Components>
 </ApplicationPackage>

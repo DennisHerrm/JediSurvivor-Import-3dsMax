@@ -12,6 +12,8 @@ struct AnimTrack {
     std::vector<float> rot;  // 4 je Frame (x y z w)
     std::vector<float> pos;  // 3 je Frame
     std::vector<float> scl;  // 3 je Frame
+    uint8_t retarget = RT_Animation;   // von MerkeRetarget (js_misch.h) gesetzt
+    Bone bezug;                        // dazu die Ruhelage im Skelett des Clips
 };
 
 struct AnimClip {
@@ -21,6 +23,11 @@ struct AnimClip {
     float length = 0.f;
     bool rootMotion = false;
     std::string additive;    // leer = nicht additiv, sonst AAT_*
+    int bezugArt = 0;        // Bezugspose additiver Clips: 1 = Grundpose, 2 = Clip gestreckt, 3 = ein Bild daraus
+    std::string bezugClip;   // RefPoseSeq (nur aus ReadAnimSequence)
+    int bezugBild = 0;       // RefFrameIndex
+    int bilderAsset = 0;     // NumFrames laut Asset (numFrames ist nach dem Lesen die dekodierte Bildzahl)
+    std::string aufgeloest;  // von LoeseAdditiv gesetzt: Name der Bezugspose
     std::vector<AnimTrack> tracks;
 };
 

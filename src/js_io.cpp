@@ -1,4 +1,5 @@
 // js_io.cpp - IoStore-Container lesen (UE 4.26, TOC-Version 2 "DirectoryIndex")
+//             und klassische .pak (Fallen Order, Version 7)
 #include "js_io.h"
 #include <windows.h>
 #include <algorithm>
@@ -200,6 +201,147 @@ bool Container::ReadRange(uint32_t entry, uint64_t off, uint64_t len, std::vecto
     return true;
 }
 
+// ---------------------------------------------------------------- .pak (Fallen Order)
+PakDatei::~PakDatei() { if (fh_) CloseHandle(fh_); }
+
+static bool LiesAb(void* fh, uint64_t off, void* ziel, uint32_t n) {
+    OVERLAPPED ov{};
+    ov.Offset = (DWORD)(off & 0xFFFFFFFFu);
+    ov.OffsetHigh = (DWORD)(off >> 32);
+    DWORD got = 0;
+    return ReadFile(fh, ziel, n, &got, &ov) && got == n;
+}
+
+bool PakDatei::Open(const std::wstring& pfad, std::string& err) {
+    fh_ = CreateFileW(pfad.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_RANDOM_ACCESS, nullptr);
+    if (fh_ == INVALID_HANDLE_VALUE) { fh_ = nullptr; err = "pak nicht lesbar"; return false; }
+    LARGE_INTEGER sz; GetFileSizeEx(fh_, &sz);
+    if (sz.QuadPart < 64) { err = "pak zu kurz"; return false; }
+    // Fuss (Version 7): Guid 16, bEncryptedIndex 1, Magic 4, Version 4, IndexOffset 8, IndexSize 8, Hash 20
+    uint8_t fuss[61];
+    if (!LiesAb(fh_, (uint64_t)sz.QuadPart - 61, fuss, 61)) { err = "pak-Fuss nicht lesbar"; return false; }
+    uint32_t magic, ver; uint64_t ioff, isz;
+    memcpy(&magic, fuss + 17, 4); memcpy(&ver, fuss + 21, 4); memcpy(&ioff, fuss + 25, 8); memcpy(&isz, fuss + 33, 8);
+    if (magic != 0x5A6F12E1u) { err = "pak: falsche Kennung (nur Version 4-7)"; return false; }
+    if (ver < 4 || ver > 7) { err = "pak: Version " + std::to_string(ver) + " nicht unterstuetzt"; return false; }
+    if (fuss[16]) { err = "pak: Index verschluesselt"; return false; }
+    if (isz == 0 || isz > 0x40000000ull || ioff + isz > (uint64_t)sz.QuadPart) { err = "pak: Index kaputt"; return false; }
+    std::vector<uint8_t> d((size_t)isz);
+    if (!LiesAb(fh_, ioff, d.data(), (uint32_t)isz)) { err = "pak: Index nicht lesbar"; return false; }
+    Rd r(d.data(), d.size());
+    std::string mount = r.fstr();
+    if (mount.rfind("../../../", 0) == 0) mount = mount.substr(9);
+    const int32_t n = r.i32();
+    if (n < 0 || n > 10000000) { err = "pak: Eintragszahl kaputt"; return false; }
+    eintraege_.reserve((size_t)n);
+    for (int32_t i = 0; i < n && !r.bad; i++) {
+        Eintrag e;
+        e.pfad = mount + r.fstr();
+        e.offset = r.get<uint64_t>(); e.size = r.get<uint64_t>(); e.usize = r.get<uint64_t>();
+        e.methode = r.u32();
+        r.o += 20;                                   // SHA1
+        e.kopf = 8 + 8 + 8 + 4 + 20 + 1 + 4;
+        if (e.methode != 0) {
+            const int32_t nb = r.i32();
+            if (nb < 0 || (size_t)nb * 16 > r.n - r.o) { r.bad = true; break; }
+            e.ersterBlock = (uint32_t)bloecke_.size(); e.blockZahl = (uint32_t)nb;
+            for (int32_t k = 0; k < nb; k++) { uint64_t a = r.get<uint64_t>(), z = r.get<uint64_t>(); bloecke_.push_back({ a, z }); }
+            e.kopf += 4 + 16 * (uint32_t)nb;
+        }
+        const uint8_t verschl = r.get<uint8_t>();
+        e.blockGroesse = r.u32();
+        if (verschl) continue;                       // verschluesselte Eintraege kann niemand lesen
+        eintraege_.push_back(std::move(e));
+    }
+    if (r.bad) { err = "pak: Index abgeschnitten"; return false; }
+    size_t sl = pfad.find_last_of(L"\\/");
+    name_ = pfad.substr(sl + 1);
+    return true;
+}
+
+bool PakDatei::ReadRange(uint32_t ei, uint64_t off, uint64_t len, std::vector<uint8_t>& out, std::string& err) {
+    if (ei >= eintraege_.size()) { err = "Eintrag ausserhalb"; return false; }
+    const Eintrag& e = eintraege_[ei];
+    if (off > e.usize) off = e.usize;
+    if (len > e.usize - off) len = e.usize - off;
+    out.resize((size_t)len);
+    if (!len) return true;
+    if (e.methode == 0) {
+        if (!LiesAb(fh_, e.offset + e.kopf + off, out.data(), (uint32_t)len)) { err = "pak-Lesefehler"; return false; }
+        return true;
+    }
+    if (!(e.methode & 4)) { err = "pak: Kompression " + std::to_string(e.methode) + " nicht unterstuetzt"; return false; }
+    if (e.blockGroesse == 0) { err = "pak: Blockgroesse 0"; return false; }
+    const uint64_t start = off, end = off + len;
+    const uint64_t b0 = start / e.blockGroesse, b1 = (end - 1) / e.blockGroesse;
+    std::vector<uint8_t> cbuf, ubuf;
+    for (uint64_t b = b0; b <= b1; b++) {
+        if (b >= e.blockZahl) { err = "pak: Block ausserhalb"; return false; }
+        const auto& bl = bloecke_[e.ersterBlock + b];
+        if (bl.second < bl.first || bl.second - bl.first > 0x10000000ull) { err = "pak: Block kaputt"; return false; }
+        const uint32_t csize = (uint32_t)(bl.second - bl.first);
+        const uint64_t bStart = b * e.blockGroesse;
+        const uint32_t usize = (uint32_t)std::min<uint64_t>(e.blockGroesse, e.usize - bStart);
+        cbuf.resize(csize);
+        if (!LiesAb(fh_, e.offset + bl.first, cbuf.data(), csize)) { err = "pak-Lesefehler"; return false; }
+        ubuf.resize(usize);
+        if (!OodleDecompress(cbuf.data(), csize, ubuf.data(), usize)) { err = "Oodle-Entpacken fehlgeschlagen"; return false; }
+        const uint8_t* src = ubuf.data();
+        const uint64_t s = std::max(start, bStart), t = std::min(end, bStart + usize);
+        if (t > s) memcpy(out.data() + (s - start), src + (s - bStart), (size_t)(t - s));
+    }
+    return true;
+}
+
+// Ladereihenfolge: Patch-Paks (_<n>_P) ueberschreiben die Grundpaks, hoehere Nummer gewinnt.
+static int PakRang(const std::wstring& name) {
+    const size_t p = name.rfind(L"_P.pak");
+    if (p == std::wstring::npos || p + 6 != name.size()) return 0;
+    size_t u = name.rfind(L'_', p - 1);
+    if (u == std::wstring::npos) return 1;
+    return 1 + _wtoi(name.c_str() + u + 1);
+}
+
+bool Archive::OpenPaks(const std::wstring& paks, std::string& err) {
+    WIN32_FIND_DATAW fd;
+    HANDLE f = FindFirstFileW((paks + L"*.pak").c_str(), &fd);
+    if (f == INVALID_HANDLE_VALUE) { err = "Keine .utoc/.pak in " + Narrow(paks); return false; }
+    std::vector<std::wstring> names;
+    do names.push_back(fd.cFileName); while (FindNextFileW(f, &fd));
+    FindClose(f);
+    // hoechster Rang zuerst (erster Fund gewinnt)
+    std::sort(names.begin(), names.end(), [](const std::wstring& a, const std::wstring& b) {
+        const int ra = PakRang(a), rb = PakRang(b);
+        return ra != rb ? ra > rb : _wcsicmp(a.c_str(), b.c_str()) < 0;
+    });
+    for (auto& n : names) {
+        auto p = std::make_unique<PakDatei>();
+        std::string e;
+        if (!p->Open(paks + n, e)) { err += Narrow(n) + ": " + e + "\n"; continue; }
+        paks_.push_back(std::move(p));
+    }
+    for (int pi = 0; pi < (int)paks_.size(); pi++) {
+        const auto& ein = paks_[pi]->Eintraege();
+        for (uint32_t i = 0; i < (uint32_t)ein.size(); i++) {
+            std::string k = Lower(ein[i].pfad);
+            if (byPath_.count(k)) continue;
+            byPath_[k] = all_.size();
+            all_.push_back({ ein[i].pfad, pi, i });
+        }
+    }
+    if (paks_.empty()) return false;
+    err.clear();
+    return true;
+}
+
+bool Archive::ReadFile(const std::string& path, std::vector<uint8_t>& out, std::string& err, uint64_t off, uint64_t len) {
+    int c; uint32_t e;
+    if (!FindFile(path, c, e)) { err = "Datei nicht gefunden: " + path; return false; }
+    if (IstPak()) return paks_[c]->ReadRange(e, off, len, out, err);
+    if (off == 0 && len == ~0ull) return cont_[c]->Read(e, out, err);
+    return cont_[c]->ReadRange(e, off, len, out, err);
+}
+
 // ---------------------------------------------------------------- Archive
 bool Archive::Open(const std::wstring& gameDir, std::string& err) {
     gameDir_ = gameDir;
@@ -207,7 +349,7 @@ bool Archive::Open(const std::wstring& gameDir, std::string& err) {
     std::wstring paks = gameDir + L"\\SwGame\\Content\\Paks\\";
     WIN32_FIND_DATAW fd;
     HANDLE f = FindFirstFileW((paks + L"*.utoc").c_str(), &fd);
-    if (f == INVALID_HANDLE_VALUE) { err = "Keine .utoc in " + Narrow(paks); return false; }
+    if (f == INVALID_HANDLE_VALUE) return OpenPaks(paks, err);   // Fallen Order
     std::vector<std::wstring> names;
     do names.push_back(fd.cFileName); while (FindNextFileW(f, &fd));
     FindClose(f);

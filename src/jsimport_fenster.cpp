@@ -1,7 +1,8 @@
 // ============================================================
-//  Jedi Survivor Import - das Figurenfenster (modal)
+//  Jedi Import - das Figurenfenster (modal)
 //
-//  Aufbau wie beim SWBF2/TFU2 Import: Spielordner oben, Statuszeile,
+//  Aufbau wie beim SWBF2/TFU Import: oben der Umschalter Fallen Order /
+//  Survivor (wie TFU 1 / TFU 2) und der Spielordner, Statuszeile,
 //  Reiter nach Art, Suche, selbst gezeichnete zweizeilige Liste,
 //  Detailzeile, Fusszeile mit den Knoepfen. Neu: Mehrfachauswahl -
 //  Koerper, Kopf und Haare (Strg+Klick) werden EINE Figur auf einem
@@ -50,6 +51,7 @@ struct Fenster {
     js::Game* game = nullptr;
     const js::Katalog* katalog = nullptr;
     std::wstring ordner;
+    int spiel = 2;   // 1 Fallen Order, 2 Survivor
     std::vector<size_t> sichtbar;
     size_t anzahl[kKategorien] = {};
     int kategorie = 0;
@@ -70,11 +72,12 @@ void Status(Fenster& f, const std::wstring& t, bool fehler = false) {
     UpdateWindow(GetDlgItem(f.h, IDC_STATUS));
 }
 
-bool WaehleOrdner(HWND besitzer, std::wstring& ordner) {
+bool WaehleOrdner(HWND besitzer, int spiel, std::wstring& ordner) {
+    const std::wstring titel = std::wstring(SpielName(spiel)) + L" - the game folder (with SwGame)";
 #ifndef __IFileOpenDialog_INTERFACE_DEFINED__
     BROWSEINFOW bi = {};
     bi.hwndOwner = besitzer;
-    bi.lpszTitle = L"Star Wars Jedi: Survivor - the game folder (with SwGame)";
+    bi.lpszTitle = titel.c_str();
     bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
     LPITEMIDLIST id = SHBrowseForFolderW(&bi);
     if (id == nullptr) return false;
@@ -89,7 +92,7 @@ bool WaehleOrdner(HWND besitzer, std::wstring& ordner) {
     DWORD opt = 0;
     dlg->GetOptions(&opt);
     dlg->SetOptions(opt | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
-    dlg->SetTitle(L"Star Wars Jedi: Survivor - the game folder (with SwGame)");
+    dlg->SetTitle(titel.c_str());
     bool ok = false;
     if (SUCCEEDED(dlg->Show(besitzer))) {
         IShellItem* item = nullptr;
@@ -118,7 +121,7 @@ int EintragsHoehe(HWND h) {
 
 void MerkeAnker(Fenster& f) {
     struct { int id; unsigned fl; } const liste[] = {
-        { IDC_ORDNER_LABEL, kL | kO }, { IDC_ORDNER, kL | kO | kR }, { IDC_DURCHSUCHEN, kO | kR }, { IDC_STATUS, kL | kO | kR },
+        { IDC_SPIEL1, kL | kO }, { IDC_SPIEL2, kL | kO }, { IDC_ORDNER_LABEL, kL | kO }, { IDC_ORDNER, kL | kO | kR }, { IDC_DURCHSUCHEN, kO | kR }, { IDC_STATUS, kL | kO | kR },
         { IDC_TAB0, kL | kO }, { IDC_TAB0 + 1, kL | kO }, { IDC_TAB0 + 2, kL | kO }, { IDC_TAB0 + 3, kL | kO }, { IDC_TAB0 + 4, kL | kO }, { IDC_TAB0 + 5, kL | kO },
         { IDC_TEXTUREN, kO | kR }, { IDC_SUCHE_LABEL, kL | kO }, { IDC_SUCHE, kL | kO | kR }, { IDC_ANZAHL, kO | kR },
         { IDC_LISTE, kL | kO | kR | kU }, { IDC_DETAIL, kL | kR | kU }, { IDC_FUSS, kL | kR | kU },
@@ -326,15 +329,16 @@ void FuelleListe(Fenster& f) {
 }
 
 void Lade(Fenster& f) {
+    for (int id : { IDC_SPIEL1, IDC_SPIEL2 }) InvalidateRect(GetDlgItem(f.h, id), nullptr, FALSE);
     SetDlgItemTextW(f.h, IDC_ORDNER, f.ordner.empty() ? L"(not found - choose it with Browse)" : f.ordner.c_str());
-    if (!IstSpielordner(f.ordner)) {
+    if (!IstSpielordner(f.ordner, f.spiel)) {
         f.game = nullptr;
         f.katalog = nullptr;
-        Status(f, L"Choose the game folder (the one with SwGame and JediSurvivor.exe inside SwGame\\Binaries).", !f.ordner.empty());
+        Status(f, std::wstring(L"Choose the folder of ") + SpielName(f.spiel) + L" (the one with SwGame inside).", !f.ordner.empty());
         FuelleListe(f);
         return;
     }
-    Status(f, L"Reading the game containers… (the first start builds an index, about 10-30 s)");
+    Status(f, std::wstring(SpielKurz(f.spiel)) + L": reading the game packs… (the first start builds an index, about 10-30 s)");
     HCURSOR alt = SetCursor(LoadCursor(nullptr, IDC_WAIT));
     std::string fehler;
     const bool ok = Spiel(f.ordner, f.game, f.katalog, fehler);
@@ -346,9 +350,9 @@ void Lade(Fenster& f) {
     } else {
         size_t figuren = 0;
         for (const auto& fe : f.katalog->figuren) if (FigurSichtbar(fe)) ++figuren;
-        Status(f, std::to_wstring(figuren) + L" characters, " + std::to_wstring(f.katalog->meshes.size()) + L" skeletal meshes, " +
-                      std::to_wstring(f.katalog->anims.size()) + L" animations in " + std::to_wstring(f.game->Ar().Containers().size()) +
-                      L" containers.");
+        Status(f, std::wstring(SpielKurz(f.spiel)) + L": " + std::to_wstring(figuren) + L" characters, " +
+                      std::to_wstring(f.katalog->meshes.size()) + L" skeletal meshes, " + std::to_wstring(f.katalog->anims.size()) +
+                      L" animations in " + std::to_wstring(f.game->Ar().ContainerZahl()) + (f.game->Alt() ? L" paks." : L" containers."));
     }
     FuelleListe(f);
 }
@@ -390,6 +394,19 @@ void Importiere(Fenster& f) {
     Status(f, (ok ? L"Imported " : L"Import failed: ") + bericht, !ok);
 }
 
+// Umschalter Fallen Order / Survivor: gemerkter Ordner des Spiels, sonst suchen (EA app, Steam, Epic).
+// merken = false: nur anzeigen (Selbsttest), die Einstellung des Benutzers bleibt.
+void WaehleSpiel(Fenster& f, int spiel, bool merken = true) {
+    f.spiel = spiel == 1 ? 1 : 2;
+    if (merken) SetzeAktivesSpiel(f.spiel);
+    f.ordner = LiesEinstellung(SpielordnerSchluessel(f.spiel));
+    if (!IstSpielordner(f.ordner, f.spiel)) {
+        const std::wstring gefunden = SucheSpiel(f.spiel);
+        if (!gefunden.empty()) f.ordner = gefunden;
+    }
+    Lade(f);
+}
+
 void Einrichten(Fenster& f) {
     f.pal.Baue(&ThemeFarbe);
     f.fontNormal = reinterpret_cast<HFONT>(SendMessageW(f.h, WM_GETFONT, 0, 0));
@@ -402,22 +419,29 @@ void Einrichten(Fenster& f) {
     SendDlgItemMessageW(f.h, IDC_LISTE, LB_SETITEMHEIGHT, 0, EintragsHoehe(f.h));
     jsui::DunkleTitelleiste(f.h, f.pal.dunkel);
     if (f.pal.dunkel) SetWindowTheme(GetDlgItem(f.h, IDC_LISTE), L"DarkMode_Explorer", nullptr);
-    SetWindowTextW(f.h, (std::wstring(L"Jedi Survivor Import ") + JSIMPORT_VERSION_STR).c_str());
+    SetWindowTextW(f.h, (std::wstring(L"Jedi Import ") + JSIMPORT_VERSION_STR).c_str());
     {
         const int innen = std::max(3, f.zeilenHoehe / 4);
         SendDlgItemMessageW(f.h, IDC_SUCHE, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(innen, innen));
     }
     SendDlgItemMessageW(f.h, IDC_SUCHE, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Filter by name or folder, e.g.  rig  or  merrin"));
-    SetDlgItemTextW(f.h, IDC_FUSS, (std::wstring(L"Jedi Survivor Import ") + JSIMPORT_VERSION_STR).c_str());
+    SetDlgItemTextW(f.h, IDC_FUSS, (std::wstring(L"Jedi Import ") + JSIMPORT_VERSION_STR + L"  \u00B7  Fallen Order + Survivor").c_str());
     MerkeAnker(f);
     f.kategorie = std::clamp(_wtoi(LiesEinstellung(L"Kategorie").c_str()), 0, kKategorien - 1);
-    f.texturen = LiesEinstellung(L"Texturen") != L"0";
-    f.ordner = LiesEinstellung(L"Spielordner");
-    if (!IstSpielordner(f.ordner)) {
-        const std::wstring gefunden = SucheSpiel();
-        if (!gefunden.empty()) f.ordner = gefunden;
+    {
+        // Selbsttest: Reiter vorgeben, ohne die Einstellung des Benutzers zu aendern
+        wchar_t r[8] = {};
+        if (GetEnvironmentVariableW(L"JSIMPORT_TESTREITER", r, 8) > 0) f.kategorie = std::clamp(_wtoi(r), 0, kKategorien - 1);
     }
-    Lade(f);
+    f.texturen = LiesEinstellung(L"Texturen") != L"0";
+    f.spiel = AktivesSpiel();
+    bool merken = true;
+    {
+        // Selbsttest: Spiel vorgeben (1 Fallen Order, 2 Survivor), ohne die Einstellung zu aendern
+        wchar_t s[8] = {};
+        if (GetEnvironmentVariableW(L"JSIMPORT_TESTSPIEL", s, 8) > 0) { f.spiel = _wtoi(s) == 1 ? 1 : 2; merken = false; }
+    }
+    WaehleSpiel(f, f.spiel, merken);
     SetFocus(GetDlgItem(f.h, f.katalog != nullptr ? IDC_SUCHE : IDC_DURCHSUCHEN));
     {
         wchar_t s[256] = {};
@@ -467,7 +491,8 @@ INT_PTR Verarbeite(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         else if (d->CtlType == ODT_BUTTON) {
             const int id = static_cast<int>(d->CtlID);
             const bool betont = (id >= IDC_TAB0 && id < IDC_TAB0 + kKategorien && id - IDC_TAB0 == f->kategorie) ||
-                                (id == IDC_TEXTUREN && f->texturen) || id == IDOK;
+                                (id == IDC_TEXTUREN && f->texturen) || id == IDOK ||
+                                (id == IDC_SPIEL1 && f->spiel == 1) || (id == IDC_SPIEL2 && f->spiel == 2);
             jsui::ZeichneKnopf(f->pal, f->fontNormal, *d, betont);
         }
         return TRUE;
@@ -509,15 +534,30 @@ INT_PTR Verarbeite(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return TRUE;
         }
         switch (id) {
+        case IDC_SPIEL1:
+        case IDC_SPIEL2:
+            if (code == BN_CLICKED) {
+                const int nr = id == IDC_SPIEL1 ? 1 : 2;
+                if (nr != f->spiel) {
+                    SetDlgItemTextW(h, IDC_SUCHE, L"");
+                    WaehleSpiel(*f, nr);
+                }
+            }
+            return TRUE;
         case IDC_DURCHSUCHEN:
             if (code == BN_CLICKED) {
                 std::wstring o;
-                if (WaehleOrdner(h, o)) {
+                if (WaehleOrdner(h, f->spiel, o)) {
                     // Auch ein Unterordner des Spiels (SwGame, Paks ...) ist recht.
                     for (int i = 0; i < 4 && !IstSpielordner(o); ++i) {
                         const size_t p = o.find_last_of(L"\\/");
                         if (p == std::wstring::npos) break;
                         o = o.substr(0, p);
+                    }
+                    // Ist es der Ordner des anderen Spiels, wird umgeschaltet.
+                    if (const int nr = SpielVonOrdner(o)) {
+                        f->spiel = nr;
+                        SetzeAktivesSpiel(nr);
                     }
                     f->ordner = o;
                     Lade(*f);

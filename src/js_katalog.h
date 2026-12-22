@@ -55,6 +55,10 @@ std::string ClipAkteur(const std::string& clipName);
 // Was einer Figur gehoert: ihr Ordner und eng verwandte ("o:characters/hero/"), Namensschluessel
 // ("k:hero") fuer Zwischensequenz-Clips; "wo:"/"wk:" = Ordner fremder Teile, nur als Rueckfall
 std::vector<std::string> EigeneSchluessel(const std::string& blueprint, const std::vector<std::string>& meshes, const std::string& name);
+// Gesichtsclips (Mundbewegungen, Mimik: Gesichtsskelett oder .../SG_GameplayFacialAnims/, .../Face/)
+bool IstGesichtsClip(const AnimEintrag& a);
+// Clips aus Zwischensequenzen (/Cinematics/)
+bool IstZwischensequenz(const AnimEintrag& a);
 struct EigeneClips {
     std::set<std::string> ordner, schluessel, skelette;   // alles klein
     // weit: auch die Ordner fremder Teile (fuer Figuren ohne eigene Clips)

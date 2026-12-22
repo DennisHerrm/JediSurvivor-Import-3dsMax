@@ -20,6 +20,8 @@
 #define IDC_DETAIL          1021
 #define IDC_FUSS            1022
 #define IDC_ANIMFENSTER     1023
+#define IDC_SPIEL1          1024   // Umschalter Fallen Order
+#define IDC_SPIEL2          1025   // Umschalter Survivor
 
 // Animationsfenster
 #define IDD_ANIMATIONEN     102
@@ -35,3 +37,6 @@
 #define IDC_A_WURZEL        1110
 #define IDC_A_ALLE          1111
 #define IDC_A_LADEN         1112
+#define IDC_A_GESICHT       1113
+#define IDC_A_SZENEN        1114
+#define IDC_A_FAVORIT       1115

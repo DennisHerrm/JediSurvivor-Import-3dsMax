@@ -1,4 +1,4 @@
-Jedi Survivor Import for 3ds Max 2016-2027
+Jedi Import for 3ds Max 2016-2027 (Fallen Order + Survivor)
 
 DISCLAIMER
 Unofficial, free fan project. It is NOT made by, affiliated with, endorsed
@@ -10,7 +10,7 @@ installation.
 
 Requirements
 - Windows 10/11 64-bit, 3ds Max 2016-2027
-- Star Wars Jedi: Survivor (PC) installed
+- Star Wars Jedi: Fallen Order and/or Star Wars Jedi: Survivor (PC) installed
 - Close 3ds Max before installing
 
 License: GPL-3.0 (see LICENSE on GitHub)

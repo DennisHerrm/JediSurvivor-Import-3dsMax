@@ -1,13 +1,14 @@
 -- ============================================================
---  JSImport.mcr - Menue "Jedi Survivor Tool"
---    "Import Jedi Survivor"       das Figurenfenster   (JediCpp.showDialog)
---    "Jedi Survivor Animations"   das Animationsfenster (JediCpp.showAnimDialog)
+--  JSImport.mcr - Menue "Jedi Tool" (Fallen Order + Survivor)
+--    "Import Jedi"        das Figurenfenster   (JediCpp.showDialog)
+--    "Jedi Animations"    das Animationsfenster (JediCpp.showAnimDialog)
+--  Bis 0.1.0 hiessen Menue und Kategorie "Jedi Survivor Tool".
 -- ============================================================
 
 macroScript JSImport_Open
-    category:"Jedi Survivor Tool"
-    buttonText:"Import Jedi Survivor"
-    toolTip:"Star Wars Jedi: Survivor - import a character straight from the game"
+    category:"Jedi Tool"
+    buttonText:"Import Jedi"
+    toolTip:"Star Wars Jedi: Fallen Order / Survivor - import a character straight from the game"
 (
     on execute do
     (
@@ -18,14 +19,14 @@ macroScript JSImport_Open
         if (oJs != undefined) then
             oJs.showDialog()
         else
-            messageBox "JSImport.dlu is not loaded.\n\nPlease run INSTALLIERE.bat again and restart 3ds Max." title:"Jedi Survivor Tool"
+            messageBox "JSImport.dlu is not loaded.\n\nPlease run INSTALLIERE.bat again and restart 3ds Max." title:"Jedi Tool"
     )
 )
 
 macroScript JSImport_Anim
-    category:"Jedi Survivor Tool"
-    buttonText:"Jedi Survivor Animations"
-    toolTip:"Star Wars Jedi: Survivor - load animations onto the character in the scene"
+    category:"Jedi Tool"
+    buttonText:"Jedi Animations"
+    toolTip:"Star Wars Jedi: Fallen Order / Survivor - load animations onto the character in the scene"
 (
     on execute do
     (
@@ -36,6 +37,6 @@ macroScript JSImport_Anim
         if (oJs != undefined) then
             oJs.showAnimDialog()
         else
-            messageBox "JSImport.dlu is not loaded.\n\nPlease run INSTALLIERE.bat again and restart 3ds Max." title:"Jedi Survivor Tool"
+            messageBox "JSImport.dlu is not loaded.\n\nPlease run INSTALLIERE.bat again and restart 3ds Max." title:"Jedi Tool"
     )
 )

@@ -1,5 +1,5 @@
 // ============================================================
-//  Jedi Survivor Import - DLL-Einstieg, Importer-Klasse und MAXScript
+//  Jedi Import (Fallen Order + Survivor) - DLL-Einstieg, Importer-Klasse und MAXScript
 //
 //  Die Exporte sind nicht extern "C"; die .def-Datei sorgt dafuer,
 //  dass Max die undekorierten Namen findet (wie beim SWBF2 Import).
@@ -20,25 +20,29 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, ULONG fdwReason, LPVOID) {
 
 class JSSceneImport : public SceneImport {
 public:
-    int ExtCount() override { return 2; }
+    int ExtCount() override { return 3; }
     const MCHAR* Ext(int i) override {
         switch (i) {
         case 0: return _T("utoc");
-        case 1: return _T("exe");
+        case 1: return _T("pak");
+        case 2: return _T("exe");
         default: return _T("");
         }
     }
-    const MCHAR* ShortDesc() override { return _T("Star Wars Jedi: Survivor"); }
-    const MCHAR* LongDesc() override { return _T("Jedi: Survivor game (any .utoc or JediSurvivor.exe -> character window)"); }
+    const MCHAR* ShortDesc() override { return _T("Star Wars Jedi: Fallen Order / Survivor"); }
+    const MCHAR* LongDesc() override {
+        return _T("Jedi: Fallen Order or Survivor game (any .pak/.utoc or the game's .exe -> character window)");
+    }
     const MCHAR* AuthorName() override { return _T("DennisH"); }
     const MCHAR* CopyrightMessage() override { return _T(""); }
     const MCHAR* OtherMessage1() override { return _T(""); }
     const MCHAR* OtherMessage2() override { return _T(""); }
     unsigned int Version() override { return JSIMPORT_VERSION; }
     void ShowAbout(HWND hWnd) override {
-        MessageBox(hWnd, _T("Jedi Survivor Import ") JSIMPORT_VERSION_STR _T("\n\nCharacters and animations straight from\n")
-                         _T("Star Wars Jedi: Survivor.\n\nNot affiliated with Lucasfilm, Disney, Respawn, EA or Autodesk."),
-                   _T("Jedi Survivor Import"), MB_ICONINFORMATION);
+        MessageBox(hWnd, _T("Jedi Import ") JSIMPORT_VERSION_STR _T("\n\nCharacters and animations straight from\n")
+                         _T("Star Wars Jedi: Fallen Order and Star Wars Jedi: Survivor.\n\n")
+                         _T("Not affiliated with Lucasfilm, Disney, Respawn, EA or Autodesk."),
+                   _T("Jedi Import"), MB_ICONINFORMATION);
     }
     int DoImport(const MCHAR* name, ImpInterface*, Interface*, BOOL suppressPrompts) override {
         return jsi::ImportiereEingang(name, suppressPrompts);
@@ -49,9 +53,9 @@ class JSSceneImportClassDesc : public ClassDesc2 {
 public:
     int IsPublic() override { return TRUE; }
     void* Create(BOOL) override { return new JSSceneImport(); }
-    const MCHAR* ClassName() override { return _T("Jedi Survivor Import"); }
+    const MCHAR* ClassName() override { return _T("Jedi Import"); }
 #if defined(MAX_RELEASE) && (MAX_RELEASE >= 24000)
-    const MCHAR* NonLocalizedClassName() override { return _T("Jedi Survivor Import"); }
+    const MCHAR* NonLocalizedClassName() override { return _T("Jedi Import"); }
 #endif
     SClass_ID SuperClassID() override { return SCENE_IMPORT_CLASS_ID; }
     Class_ID ClassID() override { return JSIMPORT_SCENE_CLASS_ID; }
@@ -73,8 +77,9 @@ static JSSceneImportClassDesc theSceneImportClassDesc;
 //    JediCpp.applyAnimation <ordner> <pfad> <bool>     Clip auf die Figur (Tests)
 //    JediCpp.loadAnimations <ordner> <pfade> <abstand> Clips hintereinander (Tests)
 //
-//  Ordner leer = gespeicherter/gefundener Spielordner. Antwort ist der
-//  Bericht; "ERROR: ..." bei Fehlern.
+//  Ordner leer = gespeicherter/gefundener Ordner des aktiven Spiels (oben im
+//  Figurenfenster gewaehlt); sonst bestimmt der Ordner das Spiel (Fallen Order
+//  oder Survivor). Antwort ist der Bericht; "ERROR: ..." bei Fehlern.
 // ------------------------------------------------------------
 namespace {
 std::vector<std::string> Liste(const MCHAR* s) {
@@ -109,7 +114,10 @@ public:
         std::string name;
         std::string datei = w;
         for (const auto& fe : k->figuren)
-            if (_stricmp(fe.name.c_str(), w.c_str()) == 0 || _stricmp(fe.file.c_str(), w.c_str()) == 0) { teile = fe.teile; name = fe.name; datei = fe.file; break; }
+            if (_stricmp(fe.name.c_str(), w.c_str()) == 0 || _stricmp(fe.file.c_str(), w.c_str()) == 0 ||
+                _stricmp(js::Katalog::Blatt(fe.file).c_str(), ("BP_" + w).c_str()) == 0) {   // "Hero" = BP_Hero (heisst jetzt "Cal")
+                teile = fe.teile; name = fe.name; datei = fe.file; break;
+            }
         if (teile.empty()) {
             js::LoeseBlueprint(*g, w, teile, nullptr, true);
             name = js::Katalog::Blatt(w);
@@ -207,7 +215,7 @@ static JSImportFP theJSImportFP(
     p_end);
 
 __declspec(dllexport) const TCHAR* LibDescription() {
-    return _T("Jedi Survivor Import ") JSIMPORT_VERSION_STR _T(" - Star Wars Jedi: Survivor Importer");
+    return _T("Jedi Import ") JSIMPORT_VERSION_STR _T(" - Star Wars Jedi: Fallen Order + Survivor Importer");
 }
 __declspec(dllexport) int LibNumberClasses() { return 1; }
 __declspec(dllexport) ClassDesc* LibClassDesc(int i) { return (i == 0) ? &theSceneImportClassDesc : nullptr; }
