@@ -21,6 +21,7 @@
 #include "jsimport.h"
 #include "js_tex.h"
 #include "js_misch.h"
+#include "schnelle_keys.h"
 
 #include <MeshNormalSpec.h>
 #include <iskin.h>
@@ -951,10 +952,7 @@ Matrix3 LokalBei(const Bein& b, const js::AnimTrack* s, int k, bool wurzelBewegu
 }
 
 // Keys setzen mit fortlaufendem Quaternion-Vorzeichen; Skalierung nur, wo sie von 1 abweicht.
-struct KeySetzer {
-    Control* rot = nullptr;
-    Control* pos = nullptr;
-    Control* scl = nullptr;
+struct KeySetzer : schnellkeys::KnochenSpur {
     bool mitSkala = false;
     Quat vorher;
     bool erster = true;
@@ -973,11 +971,11 @@ struct KeySetzer {
         erster = false;
         vorher = q;
         Point3 p = l.GetRow(3);
-        rot->SetValue(t, &q, 1, CTRL_ABSOLUTE);
-        pos->SetValue(t, &p, 1, CTRL_ABSOLUTE);
+        Rot(t, q);
+        Pos(t, p);
         if (mitSkala && scl != nullptr) {
             ScaleValue sv(sk);
-            scl->SetValue(t, &sv, 1, CTRL_ABSOLUTE);
+            Skala(t, sv);
         }
         ++keys;
     }
@@ -1136,16 +1134,16 @@ bool WendeAnimationAn(js::Game& g, const std::string& animPfad, bool wurzelBeweg
     for (size_t i = 0; i < z.knochen.size(); ++i) {
         const Bein& b = z.knochen[i];
         KeySetzer ks;
-        if (!FrischeController(ip, b.n, ks.rot, ks.pos, ks.scl)) continue;
+        if (!ks.Beginne(ip, b.n)) continue;
         ks.Setze(0, b.ruhe);                   // Grundwert (ohne Animationsmodus: kein Key)
         ks.keys = 0;
         const js::AnimTrack* s = spuren[i];
         if (s == nullptr) continue;
         ++mitKeys;
         ks.mitSkala = HatSkala(s);
-        AnimateOn();
+        ks.Sammle();
         for (int k = 0; k < c.numFrames; ++k) ks.Setze(static_cast<TimeValue>(k) * tpf, LokalBei(b, s, k, wurzelBewegung, mass));
-        AnimateOff();
+        ks.Schreibe(tpf);
         keys += ks.keys;
         flips += ks.flips;
     }
@@ -1213,15 +1211,16 @@ bool WendeFolgeAn(js::Game& g, const std::vector<std::string>& pfade, int abstan
     theHold.Suspend();
     ip->DisableSceneRedraw();
     ip->ProgressStart(_T("Jedi Import: loading animations into the timeline"), TRUE, KeinFortschritt, nullptr);
+    schnellkeys::Fortschritt fortschritt;
     SuspendAnimate();
     for (size_t i = 0; i < z.knochen.size() && !abgebrochen; ++i) {
         const Bein& b = z.knochen[i];
         KeySetzer ks;
-        if (!FrischeController(ip, b.n, ks.rot, ks.pos, ks.scl)) continue;
+        if (!ks.Beginne(ip, b.n)) continue;
         for (size_t c = 0; c < clips.size(); ++c) if (HatSkala(spuren[c][i])) ks.mitSkala = true;
         ks.Setze(0, b.ruhe);
         ks.keys = 0;
-        AnimateOn();
+        ks.Sammle();
         ks.Setze(0, b.ruhe);                                  // Bild 0: Bindepose
         for (size_t c = 0; c < clips.size(); ++c) {
             const TimeValue a = plan[c].start * tpf, e = plan[c].ende * tpf;
@@ -1238,11 +1237,10 @@ bool WendeFolgeAn(js::Game& g, const std::vector<std::string>& pfade, int abstan
                 ks.Setze(t, LokalBei(b, s, k, wurzelBewegung, mass));
             }
         }
-        AnimateOff();
+        ks.Schreibe(tpf);
         keys += ks.keys;
         flips += ks.flips;
-        ip->ProgressUpdate(static_cast<int>(100.0 * static_cast<double>(i + 1) / static_cast<double>(z.knochen.size())), FALSE);
-        if (ip->GetCancel()) abgebrochen = true;
+        if (fortschritt.Weiter(ip, i + 1, z.knochen.size())) abgebrochen = true;
     }
     ResumeAnimate();
     ip->ProgressEnd();
