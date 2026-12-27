@@ -24,7 +24,7 @@
 #include <vector>
 
 #define JSIMPORT_VERSION      20
-#define JSIMPORT_VERSION_STR  _T("0.2.0")
+#define JSIMPORT_VERSION_STR  _T("0.2.1")
 
 // Einmalig gezogen, nie wieder aendern.
 #define JSIMPORT_SCENE_CLASS_ID  Class_ID(0x5d3a91c7, 0x13e84b2f)

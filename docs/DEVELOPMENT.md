@@ -72,3 +72,11 @@ name their assets `/Game/...`. Scene nodes carry `js_spiel`; the animation windo
 ## Third-party code
 
 ACL v1.3.5 and v1.2.1 (MIT), bcdec (MIT/Unlicense), miniz (MIT) – licenses in `vendor/`.
+
+## Speed in 3ds Max
+
+- Keys: `schnellkeys::KeyAnhang` sets the key count once; appending keys one by one gets slower with every key.
+- Skin: Max measures the text width of all bone names after every added bone. `schnellkeys::SkinAnmelden` switches
+  that off while the bones are registered and restores the setting afterwards.
+- Measured in Max 2027: Cal (996 bones in the skin) 8.1 to 8.8 s before, now 3.0 to 3.6 s; mesh, weights and materials are
+  identical.

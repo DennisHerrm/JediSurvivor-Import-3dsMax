@@ -571,7 +571,10 @@ bool BaueSkin(Interface* ip, INode* node, const js::SkelMesh& m, const std::vect
     // dauerte das beim Gesicht von Cal (450 Knochen) 260 s, beim Koerper 7 s.
     node->EvalWorldState(ip->GetTime());
     const long long tEval = ms();
-    for (int b : benutzt) imp->AddBoneEx(knoten[static_cast<size_t>(b)], FALSE);
+    {
+        schnellkeys::SkinAnmelden zuegig(mod);
+        for (int b : benutzt) imp->AddBoneEx(knoten[static_cast<size_t>(b)], FALSE);
+    }
     const long long tBones = ms();
     // Den LETZTEN Vertex zuerst: dann legt Skin (bonesdef, AddWeights) seine Vertexliste in
     // einem Zug an. Vorwaerts haengt es jeden Vertex einzeln an und ordnet dabei jedes Mal neu -
